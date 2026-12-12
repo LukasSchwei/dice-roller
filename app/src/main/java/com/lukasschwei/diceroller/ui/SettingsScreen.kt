@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -23,6 +24,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,7 +47,6 @@ import com.lukasschwei.diceroller.model.AppThemeMode
 import com.lukasschwei.diceroller.model.D100Mode
 import com.lukasschwei.diceroller.model.DiceTheme
 import com.lukasschwei.diceroller.model.RollSpeed
-import com.lukasschwei.diceroller.model.TraySurface
 import com.lukasschwei.diceroller.update.UpdateCheckResult
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -53,9 +54,9 @@ import com.lukasschwei.diceroller.update.UpdateCheckResult
 fun SettingsScreen(
     settings: AppSettings,
     updateState: UpdateUiState,
+    onBack: () -> Unit,
     onD100ModeChange: (D100Mode) -> Unit,
     onDiceThemeChange: (DiceTheme) -> Unit,
-    onTraySurfaceChange: (TraySurface) -> Unit,
     onRollSpeedChange: (RollSpeed) -> Unit,
     onShakeChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit,
@@ -68,7 +69,14 @@ fun SettingsScreen(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Einstellungen") })
+            TopAppBar(
+                title = { Text("Einstellungen") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                    }
+                }
+            )
         }
     ) { padding ->
         LazyColumn(
@@ -130,33 +138,6 @@ fun SettingsScreen(
                                 selected = settings.diceTheme == theme,
                                 onClick = { onDiceThemeChange(theme) },
                                 label = { Text(theme.displayName) }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Würfelbrett",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        TraySurface.entries.forEachIndexed { idx, surface ->
-                            SegmentedButton(
-                                selected = settings.traySurface == surface,
-                                onClick = { onTraySurfaceChange(surface) },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = idx,
-                                    count = TraySurface.entries.size
-                                ),
-                                label = {
-                                    Text(
-                                        text = surface.displayName,
-                                        maxLines = 1,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
                             )
                         }
                     }
@@ -332,9 +313,9 @@ private fun SettingsSectionCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(

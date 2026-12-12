@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.AlertDialog
@@ -53,6 +54,7 @@ import java.util.Locale
 @Composable
 fun LogScreen(
     entries: List<RollLogEntry>,
+    onBack: () -> Unit,
     onReroll: (RollLogEntry) -> Unit,
     onClearLog: () -> Unit
 ) {
@@ -62,6 +64,11 @@ fun LogScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Wurf-Log") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                    }
+                },
                 actions = {
                     if (entries.isNotEmpty()) {
                         IconButton(onClick = { showClearConfirm = true }) {

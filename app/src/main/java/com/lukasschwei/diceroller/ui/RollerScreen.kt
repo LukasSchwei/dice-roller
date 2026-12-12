@@ -7,45 +7,41 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,9 +54,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -71,8 +71,12 @@ import com.lukasschwei.diceroller.model.RollEvaluator
 import com.lukasschwei.diceroller.model.RollLogEntry
 import com.lukasschwei.diceroller.model.RollMode
 
+/**
+ * Full-screen minimalist Mighty Dice-inspired roller canvas with floating top icons,
+ * clean typographic result display, and compact floating bottom dice selector.
+ */
 @Composable
-fun RollerTrayAndControls(
+fun MinimalistRollerCanvas(
     glSurfaceView: DiceGLSurfaceView,
     diceCounts: Map<DieType, Int>,
     modifierValue: Int,
@@ -80,99 +84,134 @@ fun RollerTrayAndControls(
     activePresetName: String?,
     isRolling: Boolean,
     lastResult: RollLogEntry?,
+    hasAvailableUpdate: Boolean,
+    onOpenPresets: () -> Unit,
+    onOpenLog: () -> Unit,
+    onOpenSettings: () -> Unit,
     onAddDie: (DieType) -> Unit,
-    onDecrementDie: (DieType) -> Unit,
     onRemoveDieType: (DieType) -> Unit,
     onClearPool: () -> Unit,
     onAdjustModifier: (Int) -> Unit,
     onSetRollMode: (RollMode) -> Unit,
-    onRoll: () -> Unit,
     onSaveAsPreset: (String) -> Unit
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
+    val expression = RollEvaluator.formatExpression(diceCounts, modifierValue)
+    val totalDice = diceCounts.values.sum()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // 3D OpenGL ES Tray viewport with floating result HUD
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            AndroidView(
-                factory = { glSurfaceView },
-                modifier = Modifier.fillMaxSize()
-            )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 0: Seamless full-screen 3D boardless canvas
+        AndroidView(
+            factory = { glSurfaceView },
+            modifier = Modifier.fillMaxSize()
+        )
 
-            // Floating HUD at top of tray
-            Column(
+        // Layer 1: Minimalist floating HUD
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar: Presets (left), subtle active pool label (center), Log & Settings (right)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .statusBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                AnimatedVisibility(
+                IconButton(onClick = onOpenPresets) {
+                    Icon(
+                        imageVector = Icons.Default.Bookmarks,
+                        contentDescription = "Presets",
+                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (totalDice > 0) {
+                        Text(
+                            text = activePresetName?.let { "$it · $expression" } ?: expression,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                IconButton(onClick = onOpenLog) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = "Log",
+                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                    )
+                }
+
+                IconButton(onClick = onOpenSettings) {
+                    BadgedBox(
+                        badge = {
+                            if (hasAvailableUpdate) {
+                                Badge()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Einstellungen",
+                            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+
+            // Center-top floating typographic result (no heavy box)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
                     visible = lastResult != null && !isRolling,
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
                     lastResult?.let { result ->
-                        RollResultHud(result = result)
+                        MinimalistResultHeader(result = result)
                     }
                 }
 
-                if (isRolling) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                        tonalElevation = 4.dp
-                    ) {
-                        Text(
-                            text = "Würfelt…",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                    }
-                } else if (lastResult == null) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                    ) {
-                        Text(
-                            text = if (activePresetName != null) {
-                                "Preset: $activePresetName · Wischen oder Würfeln tippen"
-                            } else {
-                                "Wischen zum Werfen oder Würfeln tippen"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
+                if (lastResult == null && !isRolling) {
+                    Text(
+                        text = "Tippen oder wischen zum Würfeln",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.45f)
+                    )
                 }
             }
-        }
 
-        // Bottom Compact Control Dock
-        RollerControlDock(
-            diceCounts = diceCounts,
-            modifierValue = modifierValue,
-            rollMode = rollMode,
-            isRolling = isRolling,
-            onAddDie = onAddDie,
-            onDecrementDie = onDecrementDie,
-            onRemoveDieType = onRemoveDieType,
-            onClearPool = onClearPool,
-            onAdjustModifier = onAdjustModifier,
-            onSetRollMode = onSetRollMode,
-            onRoll = onRoll,
-            onOpenSavePreset = { showSaveDialog = true }
-        )
+            // Middle open space: touches pass directly through to DiceGLSurfaceView
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Bottom floating minimalist control bar
+            MinimalistBottomControls(
+                diceCounts = diceCounts,
+                modifierValue = modifierValue,
+                rollMode = rollMode,
+                isRolling = isRolling,
+                onAddDie = onAddDie,
+                onRemoveDieType = onRemoveDieType,
+                onClearPool = onClearPool,
+                onAdjustModifier = onAdjustModifier,
+                onSetRollMode = onSetRollMode,
+                onOpenSavePreset = { showSaveDialog = true }
+            )
+        }
     }
 
     if (showSaveDialog) {
         SavePresetQuickDialog(
-            expression = RollEvaluator.formatExpression(diceCounts, modifierValue),
+            expression = expression,
             onDismiss = { showSaveDialog = false },
             onConfirm = { name ->
                 onSaveAsPreset(name)
@@ -184,7 +223,7 @@ fun RollerTrayAndControls(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RollResultHud(result: RollLogEntry) {
+private fun MinimalistResultHeader(result: RollLogEntry) {
     val isSingleD20 = result.groups.getOrNull(result.keptGroupIndex)?.dice?.let {
         it.size == 1 && it.first().dieType == DieType.D20
     } == true
@@ -192,100 +231,339 @@ private fun RollResultHud(result: RollLogEntry) {
         result.groups[result.keptGroupIndex].dice.first().value
     } else null
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-        border = BorderStroke(
-            1.dp,
-            when (keptD20Val) {
-                20 -> Color(0xFFE5B94E)
-                1 -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-            }
-        ),
-        tonalElevation = 6.dp
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "${result.total}",
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
+            Text(
+                text = "${result.total}",
+                fontSize = 58.sp,
+                fontWeight = FontWeight.Light,
+                color = when (keptD20Val) {
+                    20 -> MaterialTheme.colorScheme.primary
+                    1 -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onBackground
+                }
+            )
+            if (keptD20Val == 20) {
+                BadgePill(text = "NAT 20", color = MaterialTheme.colorScheme.primary)
+            } else if (keptD20Val == 1) {
+                BadgePill(text = "NAT 1", color = MaterialTheme.colorScheme.error)
+            } else if (result.rollMode != RollMode.NORMAL) {
+                BadgePill(
+                    text = result.rollMode.shortLabel,
+                    color = if (result.rollMode == RollMode.ADVANTAGE) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    }
                 )
+            }
+        }
 
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = result.presetName ?: result.expression,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (result.rollMode != RollMode.NORMAL) {
-                            BadgePill(
-                                text = result.rollMode.shortLabel,
-                                color = if (result.rollMode == RollMode.ADVANTAGE) {
-                                    MaterialTheme.colorScheme.secondary
+        val breakdownText = buildAnnotatedString {
+            var first = true
+            result.groups.forEachIndexed { idx, group ->
+                val isDropped = result.groups.size > 1 && idx != result.keptGroupIndex
+                group.dice.forEach { die ->
+                    if (!first) append("  ·  ")
+                    first = false
+                    val valText = if (die.subValues != null && die.subValues.size == 2) {
+                        val tStr = if (die.subValues[0] == 0) "00" else die.subValues[0].toString()
+                        "${die.dieType.label}: $tStr+${die.subValues[1]}=${die.value}"
+                    } else {
+                        "${die.dieType.label}: ${die.value}"
+                    }
+                    if (isDropped) {
+                        withStyle(
+                            SpanStyle(
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                                textDecoration = TextDecoration.LineThrough
+                            )
+                        ) {
+                            append(valText)
+                        }
+                    } else {
+                        withStyle(
+                            SpanStyle(
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
+                                fontWeight = FontWeight.Medium
+                            )
+                        ) {
+                            append(valText)
+                        }
+                    }
+                }
+            }
+            if (result.modifier != 0) {
+                val modText = if (result.modifier > 0) "+${result.modifier}" else "${result.modifier}"
+                append("  ·  ")
+                withStyle(
+                    SpanStyle(
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                ) {
+                    append(modText)
+                }
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = breakdownText,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MinimalistBottomControls(
+    diceCounts: Map<DieType, Int>,
+    modifierValue: Int,
+    rollMode: RollMode,
+    isRolling: Boolean,
+    onAddDie: (DieType) -> Unit,
+    onRemoveDieType: (DieType) -> Unit,
+    onClearPool: () -> Unit,
+    onAdjustModifier: (Int) -> Unit,
+    onSetRollMode: (RollMode) -> Unit,
+    onOpenSavePreset: () -> Unit
+) {
+    val totalDice = diceCounts.values.sum()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Compact utility row: DIS / Normal / ADV toggle + Fixwert chip + Save & Clear
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Sleek 3-way roll mode pill
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(
+                        RollMode.DISADVANTAGE to "DIS",
+                        RollMode.NORMAL to "Normal",
+                        RollMode.ADVANTAGE to "ADV"
+                    ).forEach { (mode, label) ->
+                        val selected = rollMode == mode
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .clickable(enabled = !isRolling) { onSetRollMode(mode) }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.error
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
                         }
-                        if (keptD20Val == 20) {
-                            BadgePill(text = "NAT 20!", color = Color(0xFFD4A024))
-                        } else if (keptD20Val == 1) {
-                            BadgePill(text = "NAT 1", color = MaterialTheme.colorScheme.error)
-                        }
                     }
+                }
+            }
 
-                    if (result.presetName != null) {
-                        Text(
-                            text = result.expression,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            // Compact Fixwert pill
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { onAdjustModifier(-1) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Remove,
+                            contentDescription = "Fixwert minus",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    val modStr = if (modifierValue >= 0) "+$modifierValue" else "$modifierValue"
+                    Text(
+                        text = modStr,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (modifierValue != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { onAdjustModifier(1) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Fixwert plus",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.weight(1f))
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Save Preset & Clear icon pills
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
-                result.groups.forEachIndexed { idx, group ->
-                    val isDropped = result.groups.size > 1 && idx != result.keptGroupIndex
-                    group.dice.forEach { die ->
-                        DieValueChip(die = die, isDropped = isDropped)
-                    }
+                IconButton(
+                    onClick = onOpenSavePreset,
+                    enabled = totalDice > 0 && !isRolling,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Default.BookmarkAdd,
+                        contentDescription = "Als Preset speichern",
+                        modifier = Modifier.size(17.dp),
+                        tint = if (totalDice > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    )
                 }
-                if (result.modifier != 0) {
-                    val modText = if (result.modifier > 0) "+${result.modifier}" else "${result.modifier}"
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                IconButton(
+                    onClick = onClearPool,
+                    enabled = (totalDice > 0 || modifierValue != 0) && !isRolling,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Auswahl leeren",
+                        modifier = Modifier.size(17.dp),
+                        tint = if (totalDice > 0 || modifierValue != 0) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Single clean row of minimalist die pills (d4..d100) evenly spaced
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (die in DieType.entries) {
+                    val count = diceCounts[die] ?: 0
+                    val selected = count > 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = modText,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else Color.Transparent,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .combinedClickable(
+                                    enabled = !isRolling,
+                                    onClick = { onAddDie(die) },
+                                    onLongClick = { onRemoveDieType(die) }
+                                )
+                        ) {
+                            Text(
+                                text = die.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1
+                            )
+                        }
+
+                        if (count > 0) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-1).dp, y = 1.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            ) {
+                                Text(
+                                    text = "$count",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -327,8 +605,8 @@ fun DieValueChip(die: DieRollDetail, isDropped: Boolean) {
 fun BadgePill(text: String, color: Color) {
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = color.copy(alpha = 0.22f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.7f))
+        color = color.copy(alpha = 0.18f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.6f))
     ) {
         Text(
             text = text,
@@ -337,224 +615,6 @@ fun BadgePill(text: String, color: Color) {
             color = color,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RollerControlDock(
-    diceCounts: Map<DieType, Int>,
-    modifierValue: Int,
-    rollMode: RollMode,
-    isRolling: Boolean,
-    onAddDie: (DieType) -> Unit,
-    onDecrementDie: (DieType) -> Unit,
-    onRemoveDieType: (DieType) -> Unit,
-    onClearPool: () -> Unit,
-    onAdjustModifier: (Int) -> Unit,
-    onSetRollMode: (RollMode) -> Unit,
-    onRoll: () -> Unit,
-    onOpenSavePreset: () -> Unit
-) {
-    val totalDice = diceCounts.values.sum()
-    val expression = RollEvaluator.formatExpression(diceCounts, modifierValue)
-
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // 1. Die selector row (d4 .. d100)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                for (die in DieType.entries) {
-                    val count = diceCounts[die] ?: 0
-                    BadgedBox(
-                        badge = {
-                            if (count > 0) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ) {
-                                    Text("$count", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(width = 50.dp, height = 42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (count > 0) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant
-                                        }
-                                    )
-                                    .border(
-                                        width = if (count > 0) 1.5.dp else 1.dp,
-                                        color = if (count > 0) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                        },
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .combinedClickable(
-                                        enabled = !isRolling,
-                                        onClick = { onAddDie(die) },
-                                        onLongClick = { onRemoveDieType(die) }
-                                    )
-                            ) {
-                                Text(
-                                    text = die.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (count > 0) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                            }
-                            if (count > 0) {
-                                TextButton(
-                                    onClick = { onDecrementDie(die) },
-                                    enabled = !isRolling,
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.height(20.dp)
-                                ) {
-                                    Text("-1", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Fixed modifier + Quick preset save + Clear
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Fixwert:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FilledTonalIconButton(
-                        onClick = { onAdjustModifier(-1) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Minus", modifier = Modifier.size(16.dp))
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        val modStr = if (modifierValue >= 0) "+$modifierValue" else "$modifierValue"
-                        Text(
-                            text = modStr,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                    FilledTonalIconButton(
-                        onClick = { onAdjustModifier(1) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Plus", modifier = Modifier.size(16.dp))
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(
-                        onClick = onOpenSavePreset,
-                        enabled = totalDice > 0 && !isRolling
-                    ) {
-                        Icon(
-                            Icons.Default.BookmarkAdd,
-                            contentDescription = "Als Preset speichern",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = onClearPool,
-                        enabled = (totalDice > 0 || modifierValue != 0) && !isRolling
-                    ) {
-                        Icon(
-                            Icons.Default.DeleteSweep,
-                            contentDescription = "Auswahl leeren"
-                        )
-                    }
-                }
-            }
-
-            // 3. Advantage / Normal / Disadvantage segmented row
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val modes = listOf(RollMode.DISADVANTAGE, RollMode.NORMAL, RollMode.ADVANTAGE)
-                modes.forEachIndexed { idx, mode ->
-                    SegmentedButton(
-                        selected = rollMode == mode,
-                        onClick = { onSetRollMode(mode) },
-                        enabled = !isRolling,
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = modes.size),
-                        label = {
-                            Text(
-                                text = when (mode) {
-                                    RollMode.DISADVANTAGE -> "Disadvantage"
-                                    RollMode.NORMAL -> "Normal"
-                                    RollMode.ADVANTAGE -> "Advantage"
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    )
-                }
-            }
-
-            // 4. Primary Roll button
-            Button(
-                onClick = onRoll,
-                enabled = totalDice > 0 && !isRolling,
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (totalDice > 0) "Würfeln ($expression)" else "Würfel wählen",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
     }
 }
 

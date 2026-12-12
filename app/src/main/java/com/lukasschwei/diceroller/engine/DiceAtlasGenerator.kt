@@ -3,7 +3,6 @@ package com.lukasschwei.diceroller.engine
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -227,72 +226,6 @@ object DiceAtlasGenerator {
                 }
             }
         }
-        return bitmap
-    }
-
-    /**
-     * Generates a subtle procedural tray floor texture for the selected [TraySurface].
-     */
-    fun generateTrayTexture(surface: com.lukasschwei.diceroller.model.TraySurface): Bitmap {
-        val size = 512
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-
-        val (c1, c2, grainAlpha) = when (surface) {
-            com.lukasschwei.diceroller.model.TraySurface.DARK_FELT ->
-                Triple(Color.rgb(24, 52, 42), Color.rgb(14, 32, 26), 14)
-            com.lukasschwei.diceroller.model.TraySurface.WALNUT_WOOD ->
-                Triple(Color.rgb(74, 46, 30), Color.rgb(46, 26, 16), 20)
-            com.lukasschwei.diceroller.model.TraySurface.SLATE_STONE ->
-                Triple(Color.rgb(38, 44, 54), Color.rgb(22, 26, 34), 16)
-        }
-
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                size * 0.5f, size * 0.5f, size * 0.72f,
-                c1, c2, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bgPaint)
-
-        // Subtle deterministic grain / wood streaks
-        val grainPaint = Paint().apply {
-            color = Color.argb(grainAlpha, 255, 255, 255)
-            strokeWidth = 1.2f
-        }
-        var seed = 1337L
-        fun nextRand(): Float {
-            seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-            return seed.toFloat() / 0xFFFFFFFFL.toFloat()
-        }
-
-        if (surface == com.lukasschwei.diceroller.model.TraySurface.WALNUT_WOOD) {
-            for (i in 0 until 90) {
-                val y = nextRand() * size
-                grainPaint.color = Color.argb(18, 20, 10, 4)
-                grainPaint.strokeWidth = 1f + nextRand() * 2.5f
-                canvas.drawLine(0f, y, size.toFloat(), y + (nextRand() - 0.5f) * 14f, grainPaint)
-            }
-        } else {
-            for (i in 0 until 1800) {
-                val x = nextRand() * size
-                val y = nextRand() * size
-                grainPaint.color = if (i % 2 == 0) Color.argb(grainAlpha, 255, 255, 255) else Color.argb(grainAlpha, 0, 0, 0)
-                canvas.drawPoint(x, y, grainPaint)
-            }
-        }
-
-        // Subtle inner rim vignette
-        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 18f
-            shader = LinearGradient(
-                0f, 0f, 0f, size.toFloat(),
-                Color.argb(60, 0, 0, 0), Color.argb(60, 0, 0, 0),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), rimPaint)
         return bitmap
     }
 }

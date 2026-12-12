@@ -116,7 +116,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         if (glView === view) return
         glView = view
         val s = _settings.value
-        view.updateSettings(s.diceTheme, s.traySurface, s.rollSpeed)
+        view.updateSettings(s.diceTheme, s.rollSpeed)
         if (!_isRolling.value && _lastResult.value == null) {
             val specs = RollEvaluator.buildPhysicalDieSpecs(
                 _diceCounts.value,
@@ -186,8 +186,11 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rollCurrentPool(flickX: Float = 0f, flickZ: Float = 0f) {
+        if (_isRolling.value) return
+        if (_diceCounts.value.values.sum() == 0) {
+            _diceCounts.value = mapOf(DieType.D20 to 1)
+        }
         val counts = _diceCounts.value
-        if (counts.values.sum() == 0) return
 
         val s = _settings.value
         val mode = _rollMode.value
@@ -339,7 +342,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         _settings.value = next
         storage.saveSettings(next)
         applyAudioHaptics(next)
-        glView?.updateSettings(next.diceTheme, next.traySurface, next.rollSpeed)
+        glView?.updateSettings(next.diceTheme, next.rollSpeed)
     }
 
     private fun applyAudioHaptics(s: AppSettings) {

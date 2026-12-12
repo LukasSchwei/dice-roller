@@ -2,22 +2,23 @@ package com.lukasschwei.diceroller.engine
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.opengl.GLSurfaceView
 import android.view.GestureDetector
 import android.view.MotionEvent
 import com.lukasschwei.diceroller.model.DiceTheme
 import com.lukasschwei.diceroller.model.PhysicalDieSpec
 import com.lukasschwei.diceroller.model.RollSpeed
-import com.lukasschwei.diceroller.model.TraySurface
 
 /**
- * Interactive OpenGL ES 3.0 view hosting the 3D dice tray and physics renderer.
- * Supports flick/swipe gestures to throw dice in the flick direction.
+ * Interactive OpenGL ES 3.0 view hosting the boardless 3D dice canvas.
+ * Supports both tapping anywhere on the canvas and swiping/flicking to throw dice.
  */
 @SuppressLint("ViewConstructor")
 class DiceGLSurfaceView(
     context: Context,
     private val soundAndHaptics: DiceSoundAndHaptics,
+    private val onTapRoll: () -> Unit,
     private val onFlickRoll: (Float, Float) -> Unit,
     private val onDiceSettled: (Map<Int, Int>) -> Unit
 ) : GLSurfaceView(context) {
@@ -40,6 +41,11 @@ class DiceGLSurfaceView(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                onTapRoll()
+                return true
+            }
 
             override fun onFling(
                 e1: MotionEvent?,
@@ -67,8 +73,17 @@ class DiceGLSurfaceView(
         return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
     }
 
-    fun updateSettings(diceTheme: DiceTheme, traySurface: TraySurface, rollSpeed: RollSpeed) {
-        renderer.updateVisualSettings(diceTheme, traySurface, rollSpeed)
+    fun setCanvasBackground(argb: Int, isDark: Boolean) {
+        renderer.setBackgroundColor(
+            Color.red(argb) / 255f,
+            Color.green(argb) / 255f,
+            Color.blue(argb) / 255f,
+            isDark
+        )
+    }
+
+    fun updateSettings(diceTheme: DiceTheme, rollSpeed: RollSpeed) {
+        renderer.updateVisualSettings(diceTheme, rollSpeed)
     }
 
     fun throwDice(specs: List<PhysicalDieSpec>, flickX: Float = 0f, flickZ: Float = 0f) {

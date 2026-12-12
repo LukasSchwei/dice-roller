@@ -9,15 +9,16 @@ import com.lukasschwei.diceroller.model.DiceTheme
 import com.lukasschwei.diceroller.model.PhysicalDieKind
 import com.lukasschwei.diceroller.model.PhysicalDieSpec
 import com.lukasschwei.diceroller.model.RollSpeed
-import com.lukasschwei.diceroller.model.TraySurface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
 
 /**
- * OpenGL ES 3.0 renderer for the 3D dice tray, projected soft shadows, and lit polyhedral dice.
+ * OpenGL ES 3.0 renderer for boardless 3D polyhedral dice with soft ground shadows
+ * seamlessly matching the active Material theme background.
  */
 class DiceGLRenderer(
     private val physics: DicePhysicsEngine,
@@ -27,21 +28,29 @@ class DiceGLRenderer(
     private val lock = Any()
 
     private var currentDiceTheme: DiceTheme = DiceTheme.OBSIDIAN_GOLD
-    private var currentTraySurface: TraySurface = TraySurface.DARK_FELT
     private var texturesDirty = true
+
+    @Volatile
+    private var bgR: Float = 0.067f
+
+    @Volatile
+    private var bgG: Float = 0.075f
+
+    @Volatile
+    private var bgB: Float = 0.094f
+
+    @Volatile
+    private var isDarkBackground: Boolean = true
 
     @Volatile
     private var keptGroupIndexFilter: Int? = null
 
     private var diceProgram = 0
-    private var trayProgram = 0
     private var shadowProgram = 0
 
-    private val dieVbos = mutableMapOf<PhysicalDieKind, Pair<Int, Int>>() // vboId to vertexCount
+    private val dieVbos = mutableMapOf<PhysicalDieKind, Pair<Int, Int>>()
     private val dieTextures = mutableMapOf<PhysicalDieKind, Int>()
-    private var trayTextureId = 0
-    private var trayQuadVbo = 0
-    private var railCubeVbo = 0
+    private var shadowQuadVbo = 0
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -50,8 +59,8 @@ class DiceGLRenderer(
 
     private var lastFrameNs = 0L
 
-    private val cameraEye = Vec3(0f, 11.4f, 4.9f)
-    private val cameraTarget = Vec3(0f, 0f, 0.3f)
+    private val cameraEye = Vec3(0f, 10.0f, 3.4f)
+    private val cameraTarget = Vec3(0f, 0f, 0.25f)
 
     init {
         physics.onAllSettled = { results ->
@@ -59,15 +68,20 @@ class DiceGLRenderer(
         }
     }
 
+    fun setBackgroundColor(r: Float, g: Float, b: Float, isDark: Boolean) {
+        bgR = r
+        bgG = g
+        bgB = b
+        isDarkBackground = isDark
+    }
+
     fun updateVisualSettings(
         diceTheme: DiceTheme,
-        traySurface: TraySurface,
         rollSpeed: RollSpeed
     ) {
         synchronized(lock) {
-            if (currentDiceTheme != diceTheme || currentTraySurface != traySurface) {
+            if (currentDiceTheme != diceTheme) {
                 currentDiceTheme = diceTheme
-                currentTraySurface = traySurface
                 texturesDirty = true
             }
             physics.rollSpeed = rollSpeed
@@ -93,13 +107,12 @@ class DiceGLRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.06f, 0.07f, 0.10f, 1f)
+        GLES30.glClearColor(bgR, bgG, bgB, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
 
         diceProgram = compileProgram(DICE_VERTEX_SHADER, DICE_FRAGMENT_SHADER)
-        trayProgram = compileProgram(TRAY_VERTEX_SHADER, TRAY_FRAGMENT_SHADER)
         shadowProgram = compileProgram(SHADOW_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER)
 
         dieVbos.clear()
@@ -109,11 +122,9 @@ class DiceGLRenderer(
             dieVbos[kind] = vbo to mesh.vertexCount
         }
 
-        trayQuadVbo = createFloatVbo(buildTrayFloorVertices())
-        railCubeVbo = createFloatVbo(buildUnitCubeVertices())
+        shadowQuadVbo = createFloatVbo(buildShadowQuadVertices())
 
         dieTextures.clear()
-        trayTextureId = 0
         texturesDirty = true
         lastFrameNs = System.nanoTime()
     }
@@ -133,15 +144,13 @@ class DiceGLRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        // Compute visible floor footprint from inverted VP matrix so tray walls fit inside viewport
+        // Invisible screen-edge bounds keeping dice cleanly between top HUD and bottom dock
         val invVp = FloatArray(16)
         if (Matrix.invertM(invVp, 0, vpMatrix, 0)) {
-            val tl = intersectFloor(invVp, -0.82f, 0.78f)
-            val br = intersectFloor(invVp, 0.82f, -0.78f)
-            val halfW = minOf(kotlin.math.abs(tl.x), kotlin.math.abs(br.x)).coerceIn(2.2f, 6.0f)
-            val maxZ = kotlin.math.abs(br.z)
-            val minZ = kotlin.math.abs(tl.z)
-            val halfD = minOf(minZ, maxZ).coerceIn(2.6f, 6.0f)
+            val tl = intersectFloor(invVp, -0.88f, 0.72f)
+            val br = intersectFloor(invVp, 0.88f, -0.58f)
+            val halfW = minOf(abs(tl.x), abs(br.x)).coerceIn(2.0f, 5.5f)
+            val halfD = minOf(abs(tl.z), abs(br.z)).coerceIn(2.2f, 5.5f)
             synchronized(lock) {
                 physics.setTrayBounds(halfW, halfD)
             }
@@ -154,50 +163,31 @@ class DiceGLRenderer(
         lastFrameNs = now
 
         val bodiesSnapshot: List<DieBody>
-        val halfW: Float
-        val halfD: Float
         val themeToLoad: DiceTheme?
-        val trayToLoad: TraySurface?
 
         synchronized(lock) {
             physics.step(dt)
             bodiesSnapshot = physics.bodies.map { it.copy() }
-            halfW = physics.trayHalfWidth
-            halfD = physics.trayHalfDepth
             if (texturesDirty) {
                 themeToLoad = currentDiceTheme
-                trayToLoad = currentTraySurface
                 texturesDirty = false
             } else {
                 themeToLoad = null
-                trayToLoad = null
             }
         }
 
-        if (themeToLoad != null && trayToLoad != null) {
-            rebuildTextures(themeToLoad, trayToLoad)
+        if (themeToLoad != null) {
+            rebuildTextures(themeToLoad)
         }
 
+        GLES30.glClearColor(bgR, bgG, bgB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        // 1. Draw Tray Floor & 3D Wooden Border Rails
-        drawTray(halfW, halfD)
-
-        // 2. Draw Projected Soft Shadows on y = 0.008
         drawShadows(bodiesSnapshot)
-
-        // 3. Draw 3D Dice
         drawDice(bodiesSnapshot)
     }
 
-    private fun rebuildTextures(theme: DiceTheme, surface: TraySurface) {
-        if (trayTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(trayTextureId), 0)
-        }
-        val trayBmp = DiceAtlasGenerator.generateTrayTexture(surface)
-        trayTextureId = uploadBitmapTexture(trayBmp)
-        trayBmp.recycle()
-
+    private fun rebuildTextures(theme: DiceTheme) {
         if (dieTextures.isNotEmpty()) {
             val ids = dieTextures.values.toIntArray()
             GLES30.glDeleteTextures(ids.size, ids, 0)
@@ -211,71 +201,6 @@ class DiceGLRenderer(
         }
     }
 
-    private fun drawTray(halfW: Float, halfD: Float) {
-        GLES30.glUseProgram(trayProgram)
-
-        val mvpLoc = GLES30.glGetUniformLocation(trayProgram, "uMVP")
-        val modelLoc = GLES30.glGetUniformLocation(trayProgram, "uModel")
-        val useTexLoc = GLES30.glGetUniformLocation(trayProgram, "uUseTexture")
-        val solidColorLoc = GLES30.glGetUniformLocation(trayProgram, "uSolidColor")
-        val texLoc = GLES30.glGetUniformLocation(trayProgram, "uTexture")
-
-        // Floor plane scaled to tray bounds + slight margin under rails
-        val floorModel = FloatArray(16)
-        Matrix.setIdentityM(floorModel, 0)
-        Matrix.scaleM(floorModel, 0, halfW + 0.1f, 1f, halfD + 0.1f)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, floorModel, 0)
-
-        GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
-        GLES30.glUniformMatrix4fv(modelLoc, 1, false, floorModel, 0)
-        GLES30.glUniform1i(useTexLoc, 1)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, trayTextureId)
-        GLES30.glUniform1i(texLoc, 0)
-
-        bindPosNormUv(trayQuadVbo)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
-
-        // 4 Raised 3D Border Rails
-        GLES30.glUniform1i(useTexLoc, 0)
-        val railColor = when (currentTraySurface) {
-            TraySurface.DARK_FELT -> floatArrayOf(0.24f, 0.15f, 0.10f)
-            TraySurface.WALNUT_WOOD -> floatArrayOf(0.18f, 0.10f, 0.06f)
-            TraySurface.SLATE_STONE -> floatArrayOf(0.18f, 0.21f, 0.27f)
-        }
-        GLES30.glUniform3fv(solidColorLoc, 1, railColor, 0)
-
-        val railThick = 0.28f
-        val railHeight = 0.42f
-        bindPosNormUv(railCubeVbo)
-
-        // North, South, West, East rails
-        drawRail(mvpLoc, modelLoc, 0f, railHeight * 0.5f, -halfD - railThick * 0.5f, halfW + railThick, railHeight * 0.5f, railThick * 0.5f)
-        drawRail(mvpLoc, modelLoc, 0f, railHeight * 0.5f, halfD + railThick * 0.5f, halfW + railThick, railHeight * 0.5f, railThick * 0.5f)
-        drawRail(mvpLoc, modelLoc, -halfW - railThick * 0.5f, railHeight * 0.5f, 0f, railThick * 0.5f, railHeight * 0.5f, halfD)
-        drawRail(mvpLoc, modelLoc, halfW + railThick * 0.5f, railHeight * 0.5f, 0f, railThick * 0.5f, railHeight * 0.5f, halfD)
-    }
-
-    private fun drawRail(
-        mvpLoc: Int,
-        modelLoc: Int,
-        cx: Float,
-        cy: Float,
-        cz: Float,
-        sx: Float,
-        sy: Float,
-        sz: Float
-    ) {
-        val model = FloatArray(16)
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, cx, cy, cz)
-        Matrix.scaleM(model, 0, sx, sy, sz)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, model, 0)
-        GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
-        GLES30.glUniformMatrix4fv(modelLoc, 1, false, model, 0)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
-    }
-
     private fun drawShadows(bodies: List<DieBody>) {
         if (bodies.isEmpty()) return
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -285,19 +210,20 @@ class DiceGLRenderer(
         GLES30.glUseProgram(shadowProgram)
         val mvpLoc = GLES30.glGetUniformLocation(shadowProgram, "uMVP")
         val alphaLoc = GLES30.glGetUniformLocation(shadowProgram, "uAlpha")
+        val baseShadowAlpha = if (isDarkBackground) 0.36f else 0.16f
 
-        bindPosNormUv(trayQuadVbo)
+        bindPosNormUv(shadowQuadVbo)
         for (body in bodies) {
             val r = body.mesh.boundingRadius
-            val heightFactor = (1f - body.position.y * 0.14f).coerceIn(0.35f, 1f)
-            val scale = r * (1.05f + body.position.y * 0.08f)
+            val heightFactor = (1f - body.position.y * 0.14f).coerceIn(0.32f, 1f)
+            val scale = r * (1.06f + body.position.y * 0.08f)
             val shadowModel = FloatArray(16)
             Matrix.setIdentityM(shadowModel, 0)
-            Matrix.translateM(shadowModel, 0, body.position.x + 0.09f, 0.008f, body.position.z + 0.11f)
+            Matrix.translateM(shadowModel, 0, body.position.x + 0.08f, 0.005f, body.position.z + 0.10f)
             Matrix.scaleM(shadowModel, 0, scale, 1f, scale)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, shadowModel, 0)
             GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
-            GLES30.glUniform1f(alphaLoc, 0.42f * heightFactor)
+            GLES30.glUniform1f(alphaLoc, baseShadowAlpha * heightFactor)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
         }
 
@@ -425,7 +351,7 @@ class DiceGLRenderer(
         return shader
     }
 
-    private fun buildTrayFloorVertices(): FloatArray = floatArrayOf(
+    private fun buildShadowQuadVertices(): FloatArray = floatArrayOf(
         -1f, 0f, -1f, 0f, 1f, 0f, 0f, 0f,
         -1f, 0f, 1f, 0f, 1f, 0f, 0f, 1f,
         1f, 0f, 1f, 0f, 1f, 0f, 1f, 1f,
@@ -434,37 +360,6 @@ class DiceGLRenderer(
         1f, 0f, 1f, 0f, 1f, 0f, 1f, 1f,
         1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f
     )
-
-    private fun buildUnitCubeVertices(): FloatArray {
-        fun quad(
-            ax: Float, ay: Float, az: Float,
-            bx: Float, by: Float, bz: Float,
-            cx: Float, cy: Float, cz: Float,
-            dx: Float, dy: Float, dz: Float,
-            nx: Float, ny: Float, nz: Float
-        ) = floatArrayOf(
-            ax, ay, az, nx, ny, nz, 0f, 0f,
-            bx, by, bz, nx, ny, nz, 0f, 1f,
-            cx, cy, cz, nx, ny, nz, 1f, 1f,
-            ax, ay, az, nx, ny, nz, 0f, 0f,
-            cx, cy, cz, nx, ny, nz, 1f, 1f,
-            dx, dy, dz, nx, ny, nz, 1f, 0f
-        )
-        return floatArrayOf(
-            // Top (+Y)
-            *quad(-1f, 1f, -1f, -1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, -1f, 0f, 1f, 0f),
-            // Bottom (-Y)
-            *quad(-1f, -1f, 1f, -1f, -1f, -1f, 1f, -1f, -1f, 1f, -1f, 1f, 0f, -1f, 0f),
-            // Front (+Z)
-            *quad(-1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f),
-            // Back (-Z)
-            *quad(1f, 1f, -1f, 1f, -1f, -1f, -1f, -1f, -1f, -1f, 1f, -1f, 0f, 0f, -1f),
-            // Right (+X)
-            *quad(1f, 1f, 1f, 1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 0f, 0f),
-            // Left (-X)
-            *quad(-1f, 1f, -1f, -1f, -1f, -1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f, 0f, 0f)
-        )
-    }
 
     companion object {
         private const val TAG = "DiceRollerGL"
@@ -516,50 +411,10 @@ class DiceGLRenderer(
                 float spec = pow(max(dot(N, H), 0.0), 36.0) * 0.28;
                 float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.12;
 
-                vec3 lit = tex * (0.42 + diff1 * 0.68 + diff2) + vec3(spec + rim);
+                vec3 lit = tex * (0.44 + diff1 * 0.66 + diff2) + vec3(spec + rim);
                 float luma = dot(lit, vec3(0.299, 0.587, 0.114));
                 vec3 dimmed = mix(lit, vec3(luma) * 0.65, uDim);
                 fragColor = vec4(dimmed, 1.0);
-            }
-        """
-
-        private const val TRAY_VERTEX_SHADER = """#version 300 es
-            layout(location = 0) in vec3 aPos;
-            layout(location = 1) in vec3 aNormal;
-            layout(location = 2) in vec2 aUV;
-
-            uniform mat4 uMVP;
-            uniform mat4 uModel;
-
-            out vec3 vNormal;
-            out vec2 vUV;
-
-            void main() {
-                vNormal = mat3(uModel) * aNormal;
-                vUV = aUV;
-                gl_Position = uMVP * vec4(aPos, 1.0);
-            }
-        """
-
-        private const val TRAY_FRAGMENT_SHADER = """#version 300 es
-            precision mediump float;
-
-            in vec3 vNormal;
-            in vec2 vUV;
-
-            uniform sampler2D uTexture;
-            uniform int uUseTexture;
-            uniform vec3 uSolidColor;
-
-            out vec4 fragColor;
-
-            void main() {
-                vec3 base = (uUseTexture == 1) ? texture(uTexture, vUV).rgb : uSolidColor;
-                vec3 N = normalize(vNormal);
-                vec3 L = normalize(vec3(0.3, 1.0, 0.4));
-                float diff = max(dot(N, L), 0.0);
-                vec3 lit = base * (0.55 + diff * 0.50);
-                fragColor = vec4(lit, 1.0);
             }
         """
 

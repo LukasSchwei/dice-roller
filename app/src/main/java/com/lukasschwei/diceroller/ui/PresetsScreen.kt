@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -65,6 +66,7 @@ import java.util.UUID
 @Composable
 fun PresetsScreen(
     presets: List<DicePreset>,
+    onBack: () -> Unit,
     onRollPreset: (DicePreset) -> Unit,
     onSavePreset: (DicePreset) -> Unit,
     onDeletePreset: (String) -> Unit
@@ -75,7 +77,12 @@ fun PresetsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Presets") }
+                title = { Text("Presets") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                    }
+                }
             )
         },
         floatingActionButton = {
