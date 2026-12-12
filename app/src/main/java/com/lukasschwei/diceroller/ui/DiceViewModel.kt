@@ -192,6 +192,11 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         _activePresetName.value = null
     }
 
+    fun setModifier(value: Int) {
+        _modifier.value = value.coerceIn(-999, 999)
+        _activePresetName.value = null
+    }
+
     fun setRollMode(mode: RollMode) {
         if (_isRolling.value) return
         _rollMode.value = mode
@@ -335,10 +340,6 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(shakeToRoll = enabled) }
     }
 
-    fun updateSoundEnabled(enabled: Boolean) {
-        updateSettings { it.copy(soundEnabled = enabled) }
-    }
-
     fun updateHapticsEnabled(enabled: Boolean) {
         updateSettings { it.copy(hapticsEnabled = enabled) }
     }
@@ -360,7 +361,6 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyAudioHaptics(s: AppSettings) {
-        soundAndHaptics.soundEnabled = s.soundEnabled
         soundAndHaptics.hapticsEnabled = s.hapticsEnabled
     }
 

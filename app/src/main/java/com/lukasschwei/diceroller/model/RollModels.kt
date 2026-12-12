@@ -103,7 +103,6 @@ data class AppSettings(
     val traySurface: TraySurface = TraySurface.DARK_FELT,
     val rollSpeed: RollSpeed = RollSpeed.NORMAL,
     val shakeToRoll: Boolean = true,
-    val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val appThemeMode: AppThemeMode = AppThemeMode.DARK

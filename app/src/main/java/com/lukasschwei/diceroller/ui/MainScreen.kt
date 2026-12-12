@@ -110,6 +110,7 @@ fun MainScreen(viewModel: DiceViewModel) {
             onRemoveDieType = viewModel::removeDieType,
             onClearPool = viewModel::clearPool,
             onAdjustModifier = viewModel::adjustModifier,
+            onSetModifier = viewModel::setModifier,
             onSetRollMode = viewModel::setRollMode,
             onSaveAsPreset = viewModel::saveCurrentPoolAsPreset
         )
@@ -142,7 +143,6 @@ fun MainScreen(viewModel: DiceViewModel) {
                         onDiceThemeChange = viewModel::updateDiceTheme,
                         onRollSpeedChange = viewModel::updateRollSpeed,
                         onShakeChange = viewModel::updateShakeToRoll,
-                        onSoundChange = viewModel::updateSoundEnabled,
                         onHapticsChange = viewModel::updateHapticsEnabled,
                         onAppThemeChange = viewModel::updateAppThemeMode,
                         onAutoUpdateChange = viewModel::updateAutoCheckUpdates,

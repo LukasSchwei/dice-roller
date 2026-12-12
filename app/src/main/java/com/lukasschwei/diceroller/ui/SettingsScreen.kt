@@ -59,7 +59,6 @@ fun SettingsScreen(
     onDiceThemeChange: (DiceTheme) -> Unit,
     onRollSpeedChange: (RollSpeed) -> Unit,
     onShakeChange: (Boolean) -> Unit,
-    onSoundChange: (Boolean) -> Unit,
     onHapticsChange: (Boolean) -> Unit,
     onAppThemeChange: (AppThemeMode) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
@@ -173,12 +172,6 @@ fun SettingsScreen(
                         subtitle = "Handy schütteln wirft die gewählten Würfel",
                         checked = settings.shakeToRoll,
                         onCheckedChange = onShakeChange
-                    )
-                    SettingsSwitchRow(
-                        title = "Soundeffekte",
-                        subtitle = "Würfel-Klack-Geräusche beim Aufprall",
-                        checked = settings.soundEnabled,
-                        onCheckedChange = onSoundChange
                     )
                     SettingsSwitchRow(
                         title = "Haptisches Feedback",

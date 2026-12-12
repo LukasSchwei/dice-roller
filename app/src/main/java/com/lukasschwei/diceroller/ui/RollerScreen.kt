@@ -110,10 +110,12 @@ fun MinimalistRollerCanvas(
     onRemoveDieType: (DieType) -> Unit,
     onClearPool: () -> Unit,
     onAdjustModifier: (Int) -> Unit,
+    onSetModifier: (Int) -> Unit,
     onSetRollMode: (RollMode) -> Unit,
     onSaveAsPreset: (String) -> Unit
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showModifierDialog by remember { mutableStateOf(false) }
     var countDialogDie by remember { mutableStateOf<DieType?>(null) }
     val expression = RollEvaluator.formatExpression(diceCounts, modifierValue)
     val totalDice = diceCounts.values.sum()
@@ -138,7 +140,7 @@ fun MinimalistRollerCanvas(
 
         // Layer 1: Minimalist floating HUD
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar: Presets (left), subtle active pool label (center), Log & Settings (right)
+            // Top bar: Presets (left), Log & Settings (right)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,20 +156,7 @@ fun MinimalistRollerCanvas(
                     )
                 }
 
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (totalDice > 0) {
-                        Text(
-                            text = activePresetName?.let { "$it · $expression" } ?: expression,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.weight(1f))
 
                 IconButton(onClick = onOpenLog) {
                     Icon(
@@ -234,6 +223,7 @@ fun MinimalistRollerCanvas(
                 onRemoveDieType = onRemoveDieType,
                 onClearPool = onClearPool,
                 onAdjustModifier = onAdjustModifier,
+                onClickModifier = { showModifierDialog = true },
                 onSetRollMode = onSetRollMode,
                 onOpenSavePreset = { showSaveDialog = true }
             )
@@ -247,6 +237,17 @@ fun MinimalistRollerCanvas(
             onConfirm = { name ->
                 onSaveAsPreset(name)
                 showSaveDialog = false
+            }
+        )
+    }
+
+    if (showModifierDialog) {
+        ModifierInputDialog(
+            currentModifier = modifierValue,
+            onDismiss = { showModifierDialog = false },
+            onConfirm = { newMod ->
+                onSetModifier(newMod)
+                showModifierDialog = false
             }
         )
     }
@@ -473,6 +474,7 @@ private fun MinimalistBottomControls(
     onRemoveDieType: (DieType) -> Unit,
     onClearPool: () -> Unit,
     onAdjustModifier: (Int) -> Unit,
+    onClickModifier: () -> Unit,
     onSetRollMode: (RollMode) -> Unit,
     onOpenSavePreset: () -> Unit
 ) {
@@ -561,7 +563,10 @@ private fun MinimalistBottomControls(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (modifierValue != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onClickModifier() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                     Box(
                         modifier = Modifier
@@ -773,6 +778,84 @@ private fun DieCountInputDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirm(countInt) }) {
+                Text("Übernehmen")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Abbrechen")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ModifierInputDialog(
+    currentModifier: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    var modInt by remember { mutableIntStateOf(currentModifier.coerceIn(-999, 999)) }
+    var modText by remember { mutableStateOf(modInt.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Fixwert eingeben") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            modInt = (modInt - 1).coerceIn(-999, 999)
+                            modText = modInt.toString()
+                        },
+                        enabled = modInt > -999
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Minus")
+                    }
+
+                    OutlinedTextField(
+                        value = modText,
+                        onValueChange = { raw ->
+                            val filtered = raw.filterIndexed { idx, ch ->
+                                ch.isDigit() || (idx == 0 && (ch == '-' || ch == '+'))
+                            }
+                            modText = filtered
+                            modInt = filtered.toIntOrNull()?.coerceIn(-999, 999) ?: 0
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            modInt = (modInt + 1).coerceIn(-999, 999)
+                            modText = modInt.toString()
+                        },
+                        enabled = modInt < 999
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Plus")
+                    }
+                }
+                if (modInt != 0) {
+                    TextButton(
+                        onClick = {
+                            modInt = 0
+                            modText = "0"
+                        }
+                    ) {
+                        Text("Auf 0 zurücksetzen")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(modInt) }) {
                 Text("Übernehmen")
             }
         },
