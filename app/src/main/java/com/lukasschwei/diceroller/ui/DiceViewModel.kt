@@ -139,7 +139,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         current[type] = (current[type] ?: 0) + 1
         _diceCounts.value = current
         _activePresetName.value = null
-        refreshShowcaseIfIdle()
+        showCurrentPoolOnTable()
     }
 
     fun decrementDie(type: DieType) {
@@ -153,7 +153,23 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         }
         _diceCounts.value = current
         _activePresetName.value = null
-        refreshShowcaseIfIdle()
+        showCurrentPoolOnTable()
+    }
+
+    fun setDieCount(type: DieType, count: Int) {
+        if (_isRolling.value) return
+        val current = _diceCounts.value.toMutableMap()
+        val otherSum = current.filterKeys { it != type }.values.sum()
+        val maxForDie = (RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP - otherSum).coerceAtLeast(0)
+        val clamped = count.coerceIn(0, maxForDie)
+        if (clamped == 0) {
+            current.remove(type)
+        } else {
+            current[type] = clamped
+        }
+        _diceCounts.value = current
+        _activePresetName.value = null
+        showCurrentPoolOnTable()
     }
 
     fun removeDieType(type: DieType) {
@@ -162,7 +178,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         current.remove(type)
         _diceCounts.value = current
         _activePresetName.value = null
-        refreshShowcaseIfIdle()
+        showCurrentPoolOnTable()
     }
 
     fun clearPool() {
@@ -170,7 +186,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         _diceCounts.value = emptyMap()
         _modifier.value = 0
         _activePresetName.value = null
-        refreshShowcaseIfIdle()
+        showCurrentPoolOnTable()
     }
 
     fun adjustModifier(delta: Int) {
@@ -182,7 +198,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         if (_isRolling.value) return
         _rollMode.value = mode
         _activePresetName.value = null
-        refreshShowcaseIfIdle()
+        showCurrentPoolOnTable()
     }
 
     fun rollCurrentPool(flickX: Float = 0f, flickZ: Float = 0f) {
@@ -302,7 +318,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateD100Mode(mode: D100Mode) {
         updateSettings { it.copy(d100Mode = mode) }
-        refreshShowcaseIfIdle()
+        showCurrentPoolOnTable()
     }
 
     fun updateDiceTheme(theme: DiceTheme) {
@@ -350,8 +366,9 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         soundAndHaptics.hapticsEnabled = s.hapticsEnabled
     }
 
-    private fun refreshShowcaseIfIdle() {
-        if (_isRolling.value || _lastResult.value != null) return
+    private fun showCurrentPoolOnTable() {
+        if (_isRolling.value) return
+        _lastResult.value = null
         val specs = RollEvaluator.buildPhysicalDieSpecs(
             _diceCounts.value,
             _rollMode.value,

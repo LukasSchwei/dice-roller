@@ -106,6 +106,7 @@ fun MainScreen(viewModel: DiceViewModel) {
             onOpenLog = { viewModel.selectTab(AppTab.LOG) },
             onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
             onAddDie = viewModel::addDie,
+            onSetDieCount = viewModel::setDieCount,
             onRemoveDieType = viewModel::removeDieType,
             onClearPool = viewModel::clearPool,
             onAdjustModifier = viewModel::adjustModifier,

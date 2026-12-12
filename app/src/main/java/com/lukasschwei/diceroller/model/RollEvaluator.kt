@@ -166,8 +166,14 @@ object RollEvaluator {
             else -> 0
         }
 
-        val keptSum = groups.getOrNull(keptGroupIndex)?.diceSum ?: 0
-        val total = keptSum + modifier
+        val keptGroup = groups.getOrNull(keptGroupIndex)
+        val keptSum = keptGroup?.diceSum ?: 0
+        val isSingleD20 = keptGroup != null &&
+            keptGroup.dice.size == 1 &&
+            keptGroup.dice.first().dieType == DieType.D20
+        val keptD20Val = if (isSingleD20) keptGroup!!.dice.first().value else null
+        val isNatCrit = keptD20Val == 1 || keptD20Val == 20
+        val total = if (isNatCrit) keptD20Val!! else keptSum + modifier
         val expression = formatExpression(clampDiceCounts(diceCounts), modifier)
 
         return RollLogEntry(
@@ -180,7 +186,8 @@ object RollEvaluator {
             groups = groups,
             keptGroupIndex = keptGroupIndex,
             total = total,
-            diceCounts = clampDiceCounts(diceCounts)
+            diceCounts = clampDiceCounts(diceCounts),
+            modifierIgnoredForNatCrit = isNatCrit && modifier != 0
         )
     }
 

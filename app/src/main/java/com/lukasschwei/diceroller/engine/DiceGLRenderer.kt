@@ -153,6 +153,10 @@ class DiceGLRenderer(
             val halfD = minOf(abs(tl.z), abs(br.z)).coerceIn(2.2f, 5.5f)
             synchronized(lock) {
                 physics.setTrayBounds(halfW, halfD)
+                if (!physics.isRolling && physics.bodies.isNotEmpty()) {
+                    val existingSpecs = physics.bodies.map { it.spec }
+                    physics.placeShowcase(existingSpecs)
+                }
             }
         }
     }
@@ -406,12 +410,12 @@ class DiceGLRenderer(
                 vec3 V = normalize(uCameraPos - vWorldPos);
                 vec3 H = normalize(L1 + V);
 
-                float diff1 = max(dot(N, L1), 0.0);
-                float diff2 = max(dot(N, L2), 0.0) * 0.25;
-                float spec = pow(max(dot(N, H), 0.0), 36.0) * 0.28;
-                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.12;
+                float diff1 = max(dot(N, L1), 0.0) * 0.58;
+                float diff2 = max(dot(N, L2), 0.0) * 0.22;
+                float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.20;
+                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.10;
 
-                vec3 lit = tex * (0.44 + diff1 * 0.66 + diff2) + vec3(spec + rim);
+                vec3 lit = tex * (0.50 + diff1 + diff2) + vec3(spec + rim);
                 float luma = dot(lit, vec3(0.299, 0.587, 0.114));
                 vec3 dimmed = mix(lit, vec3(luma) * 0.65, uDim);
                 fragColor = vec4(dimmed, 1.0);

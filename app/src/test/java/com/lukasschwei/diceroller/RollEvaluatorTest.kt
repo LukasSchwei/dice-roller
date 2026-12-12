@@ -6,6 +6,8 @@ import com.lukasschwei.diceroller.model.PhysicalDieKind
 import com.lukasschwei.diceroller.model.RollEvaluator
 import com.lukasschwei.diceroller.model.RollMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RollEvaluatorTest {
@@ -103,5 +105,86 @@ class RollEvaluatorTest {
             "1d100",
             RollEvaluator.formatExpression(mapOf(DieType.D100 to 1), 0)
         )
+    }
+
+    @Test
+    fun singleD20Nat1AndNat20IgnoreFixedModifierAcrossModes() {
+        val singleD20 = mapOf(DieType.D20 to 1)
+
+        // Normal: Nat 20 ignores +5 -> total = 20
+        val normalSpecs = RollEvaluator.buildPhysicalDieSpecs(singleD20, RollMode.NORMAL, D100Mode.SINGLE_D100)
+        val normal20 = RollEvaluator.evaluateSettledDice(
+            specs = normalSpecs,
+            rolledValues = mapOf(normalSpecs[0].physicalId to 20),
+            diceCounts = singleD20,
+            modifier = 5,
+            rollMode = RollMode.NORMAL,
+            presetName = null
+        )
+        assertEquals(20, normal20.total)
+        assertTrue(normal20.modifierIgnoredForNatCrit)
+
+        // Normal: Nat 1 ignores +5 -> total = 1
+        val normal1 = RollEvaluator.evaluateSettledDice(
+            specs = normalSpecs,
+            rolledValues = mapOf(normalSpecs[0].physicalId to 1),
+            diceCounts = singleD20,
+            modifier = 5,
+            rollMode = RollMode.NORMAL,
+            presetName = null
+        )
+        assertEquals(1, normal1.total)
+        assertTrue(normal1.modifierIgnoredForNatCrit)
+
+        // Normal: 15 keeps +5 -> total = 20, modifier NOT ignored
+        val normal15 = RollEvaluator.evaluateSettledDice(
+            specs = normalSpecs,
+            rolledValues = mapOf(normalSpecs[0].physicalId to 15),
+            diceCounts = singleD20,
+            modifier = 5,
+            rollMode = RollMode.NORMAL,
+            presetName = null
+        )
+        assertEquals(20, normal15.total)
+        assertFalse(normal15.modifierIgnoredForNatCrit)
+
+        // Advantage: (7, 20) + 5 -> total = 20
+        val advSpecs = RollEvaluator.buildPhysicalDieSpecs(singleD20, RollMode.ADVANTAGE, D100Mode.SINGLE_D100)
+        val adv20 = RollEvaluator.evaluateSettledDice(
+            specs = advSpecs,
+            rolledValues = mapOf(advSpecs[0].physicalId to 7, advSpecs[1].physicalId to 20),
+            diceCounts = singleD20,
+            modifier = 5,
+            rollMode = RollMode.ADVANTAGE,
+            presetName = null
+        )
+        assertEquals(20, adv20.total)
+        assertTrue(adv20.modifierIgnoredForNatCrit)
+
+        // Disadvantage: (14, 1) + 5 -> total = 1
+        val dis1 = RollEvaluator.evaluateSettledDice(
+            specs = advSpecs,
+            rolledValues = mapOf(advSpecs[0].physicalId to 14, advSpecs[1].physicalId to 1),
+            diceCounts = singleD20,
+            modifier = 5,
+            rollMode = RollMode.DISADVANTAGE,
+            presetName = null
+        )
+        assertEquals(1, dis1.total)
+        assertTrue(dis1.modifierIgnoredForNatCrit)
+
+        // Multi-dice (1d20 + 1d4 + 5) with d20=20, d4=3 still adds modifier -> 28
+        val multiPool = mapOf(DieType.D20 to 1, DieType.D4 to 1)
+        val multiSpecs = RollEvaluator.buildPhysicalDieSpecs(multiPool, RollMode.NORMAL, D100Mode.SINGLE_D100)
+        val multiRes = RollEvaluator.evaluateSettledDice(
+            specs = multiSpecs,
+            rolledValues = mapOf(multiSpecs[0].physicalId to 3, multiSpecs[1].physicalId to 20),
+            diceCounts = multiPool,
+            modifier = 5,
+            rollMode = RollMode.NORMAL,
+            presetName = null
+        )
+        assertEquals(28, multiRes.total)
+        assertFalse(multiRes.modifierIgnoredForNatCrit)
     }
 }

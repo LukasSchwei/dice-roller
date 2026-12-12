@@ -1,9 +1,11 @@
 package com.lukasschwei.diceroller.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,8 +26,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
@@ -38,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,17 +51,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,9 +82,12 @@ import com.lukasschwei.diceroller.model.RollEvaluator
 import com.lukasschwei.diceroller.model.RollLogEntry
 import com.lukasschwei.diceroller.model.RollMode
 
+private val Nat20Green = Color(0xFF22C55E)
+private val Nat1Red = Color(0xFFEF4444)
+
 /**
  * Full-screen minimalist Mighty Dice-inspired roller canvas with floating top icons,
- * clean typographic result display, and compact floating bottom dice selector.
+ * clean typographic result display, Nat 1/20 screen edge glow, and compact bottom dice selector.
  */
 @Composable
 fun MinimalistRollerCanvas(
@@ -89,6 +103,7 @@ fun MinimalistRollerCanvas(
     onOpenLog: () -> Unit,
     onOpenSettings: () -> Unit,
     onAddDie: (DieType) -> Unit,
+    onSetDieCount: (DieType, Int) -> Unit,
     onRemoveDieType: (DieType) -> Unit,
     onClearPool: () -> Unit,
     onAdjustModifier: (Int) -> Unit,
@@ -96,14 +111,26 @@ fun MinimalistRollerCanvas(
     onSaveAsPreset: (String) -> Unit
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
+    var countDialogDie by remember { mutableStateOf<DieType?>(null) }
     val expression = RollEvaluator.formatExpression(diceCounts, modifierValue)
     val totalDice = diceCounts.values.sum()
+
+    val natD20Value = remember(lastResult?.id, isRolling) {
+        if (isRolling) null
+        else singleD20Value(lastResult)?.takeIf { it == 1 || it == 20 }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Layer 0: Seamless full-screen 3D boardless canvas
         AndroidView(
             factory = { glSurfaceView },
             modifier = Modifier.fillMaxSize()
+        )
+
+        // Layer 0.5: Non-touch-blocking Nat 1 / Nat 20 screen edge glow
+        NatCritEdgeGlow(
+            resultId = lastResult?.id,
+            natValue = natD20Value
         )
 
         // Layer 1: Minimalist floating HUD
@@ -200,6 +227,7 @@ fun MinimalistRollerCanvas(
                 rollMode = rollMode,
                 isRolling = isRolling,
                 onAddDie = onAddDie,
+                onDoubleClickDie = { die -> countDialogDie = die },
                 onRemoveDieType = onRemoveDieType,
                 onClearPool = onClearPool,
                 onAdjustModifier = onAdjustModifier,
@@ -219,17 +247,111 @@ fun MinimalistRollerCanvas(
             }
         )
     }
+
+    countDialogDie?.let { die ->
+        val currentForDie = diceCounts[die] ?: 0
+        val otherCount = diceCounts.filterKeys { it != die }.values.sum()
+        val maxForDie = (RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP - otherCount).coerceAtLeast(0)
+        DieCountInputDialog(
+            dieType = die,
+            currentCount = currentForDie,
+            maxForDie = maxForDie,
+            onDismiss = { countDialogDie = null },
+            onConfirm = { newCount ->
+                onSetDieCount(die, newCount)
+                countDialogDie = null
+            }
+        )
+    }
+}
+
+private fun singleD20Value(result: RollLogEntry?): Int? {
+    val keptGroup = result?.groups?.getOrNull(result.keptGroupIndex) ?: return null
+    if (keptGroup.dice.size != 1) return null
+    val onlyDie = keptGroup.dice.first()
+    return if (onlyDie.dieType == DieType.D20) onlyDie.value else null
+}
+
+@Composable
+private fun NatCritEdgeGlow(
+    resultId: String?,
+    natValue: Int?
+) {
+    val alpha = remember { Animatable(0f) }
+    val glowColor = when (natValue) {
+        20 -> Nat20Green
+        1 -> Nat1Red
+        else -> Color.Transparent
+    }
+
+    LaunchedEffect(resultId, natValue) {
+        if (natValue == 20 || natValue == 1) {
+            alpha.snapTo(0f)
+            alpha.animateTo(0.78f, animationSpec = tween(durationMillis = 220))
+            alpha.animateTo(0.55f, animationSpec = tween(durationMillis = 350))
+            alpha.animateTo(0f, animationSpec = tween(durationMillis = 1300))
+        } else {
+            alpha.snapTo(0f)
+        }
+    }
+
+    val currentAlpha = alpha.value
+    if (currentAlpha > 0.005f && glowColor != Color.Transparent) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val edgeThick = minOf(w, h) * 0.24f
+            val c = glowColor.copy(alpha = currentAlpha * 0.65f)
+            val clear = glowColor.copy(alpha = 0f)
+
+            // Top edge
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(c, clear),
+                    startY = 0f,
+                    endY = edgeThick
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, edgeThick)
+            )
+            // Bottom edge
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(clear, c),
+                    startY = h - edgeThick,
+                    endY = h
+                ),
+                topLeft = Offset(0f, h - edgeThick),
+                size = Size(w, edgeThick)
+            )
+            // Left edge
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(c, clear),
+                    startX = 0f,
+                    endX = edgeThick
+                ),
+                topLeft = Offset.Zero,
+                size = Size(edgeThick, h)
+            )
+            // Right edge
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(clear, c),
+                    startX = w - edgeThick,
+                    endX = w
+                ),
+                topLeft = Offset(w - edgeThick, 0f),
+                size = Size(edgeThick, h)
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MinimalistResultHeader(result: RollLogEntry) {
-    val isSingleD20 = result.groups.getOrNull(result.keptGroupIndex)?.dice?.let {
-        it.size == 1 && it.first().dieType == DieType.D20
-    } == true
-    val keptD20Val = if (isSingleD20) {
-        result.groups[result.keptGroupIndex].dice.first().value
-    } else null
+    val keptD20Val = singleD20Value(result)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
@@ -243,15 +365,15 @@ private fun MinimalistResultHeader(result: RollLogEntry) {
                 fontSize = 58.sp,
                 fontWeight = FontWeight.Light,
                 color = when (keptD20Val) {
-                    20 -> MaterialTheme.colorScheme.primary
-                    1 -> MaterialTheme.colorScheme.error
+                    20 -> Nat20Green
+                    1 -> Nat1Red
                     else -> MaterialTheme.colorScheme.onBackground
                 }
             )
             if (keptD20Val == 20) {
-                BadgePill(text = "NAT 20", color = MaterialTheme.colorScheme.primary)
+                BadgePill(text = "NAT 20", color = Nat20Green)
             } else if (keptD20Val == 1) {
-                BadgePill(text = "NAT 1", color = MaterialTheme.colorScheme.error)
+                BadgePill(text = "NAT 1", color = Nat1Red)
             } else if (result.rollMode != RollMode.NORMAL) {
                 BadgePill(
                     text = result.rollMode.shortLabel,
@@ -301,13 +423,24 @@ private fun MinimalistResultHeader(result: RollLogEntry) {
             if (result.modifier != 0) {
                 val modText = if (result.modifier > 0) "+${result.modifier}" else "${result.modifier}"
                 append("  ·  ")
-                withStyle(
-                    SpanStyle(
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                ) {
-                    append(modText)
+                if (result.modifierIgnoredForNatCrit) {
+                    withStyle(
+                        SpanStyle(
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                            textDecoration = TextDecoration.LineThrough
+                        )
+                    ) {
+                        append(modText)
+                    }
+                } else {
+                    withStyle(
+                        SpanStyle(
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    ) {
+                        append(modText)
+                    }
                 }
             }
         }
@@ -333,6 +466,7 @@ private fun MinimalistBottomControls(
     rollMode: RollMode,
     isRolling: Boolean,
     onAddDie: (DieType) -> Unit,
+    onDoubleClickDie: (DieType) -> Unit,
     onRemoveDieType: (DieType) -> Unit,
     onClearPool: () -> Unit,
     onAdjustModifier: (Int) -> Unit,
@@ -354,7 +488,6 @@ private fun MinimalistBottomControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Sleek 3-way roll mode pill
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
@@ -396,7 +529,6 @@ private fun MinimalistBottomControls(
                 }
             }
 
-            // Compact Fixwert pill
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
@@ -447,7 +579,6 @@ private fun MinimalistBottomControls(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Save Preset & Clear icon pills
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
@@ -491,7 +622,7 @@ private fun MinimalistBottomControls(
             }
         }
 
-        // Single clean row of minimalist die pills (d4..d100) evenly spaced
+        // Single clean row of minimalist die pills (tap +1, double-tap count input, long-press clear)
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
@@ -530,6 +661,7 @@ private fun MinimalistBottomControls(
                                 .combinedClickable(
                                     enabled = !isRolling,
                                     onClick = { onAddDie(die) },
+                                    onDoubleClick = { onDoubleClickDie(die) },
                                     onLongClick = { onRemoveDieType(die) }
                                 )
                         ) {
@@ -569,6 +701,80 @@ private fun MinimalistBottomControls(
             }
         }
     }
+}
+
+@Composable
+private fun DieCountInputDialog(
+    dieType: DieType,
+    currentCount: Int,
+    maxForDie: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val initialVal = if (currentCount > 0) currentCount else 1.coerceAtMost(maxForDie)
+    var countInt by remember { mutableIntStateOf(initialVal) }
+    var countText by remember { mutableStateOf(initialVal.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Anzahl ${dieType.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Maximal $maxForDie (0 zum Entfernen)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            countInt = (countInt - 1).coerceIn(0, maxForDie)
+                            countText = countInt.toString()
+                        },
+                        enabled = countInt > 0
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Weniger")
+                    }
+
+                    OutlinedTextField(
+                        value = countText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            countText = digits
+                            countInt = (digits.toIntOrNull() ?: 0).coerceIn(0, maxForDie)
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            countInt = (countInt + 1).coerceIn(0, maxForDie)
+                            countText = countInt.toString()
+                        },
+                        enabled = countInt < maxForDie
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Mehr")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(countInt) }) {
+                Text("Übernehmen")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Abbrechen")
+            }
+        }
+    )
 }
 
 @Composable

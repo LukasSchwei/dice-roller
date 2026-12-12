@@ -76,9 +76,25 @@ class PolyhedronBuilderTest {
                 }
             }
 
-            // Verify d100 covers 1..100 uniquely
+            // Verify d100 covers 1..100 uniquely, has antipodal pairs summing to 101, and uniform areas
             if (kind == PhysicalDieKind.D100) {
                 assertEquals((1..100).toSet(), mesh.faces.map { it.value }.toSet())
+                val areas = mutableListOf<Float>()
+                for (face in mesh.faces) {
+                    val opp = mesh.faces.firstOrNull { (it.normal + face.normal).length() < 1e-3f }
+                    assertTrue("Missing antipodal face for d100 face ${face.index}", opp != null)
+                    assertEquals(101, face.value + opp!!.value)
+
+                    var areaVec = Vec3.ZERO
+                    val v0 = face.vertices3D[0]
+                    for (k in 1 until face.vertices3D.size - 1) {
+                        areaVec += (face.vertices3D[k] - v0).cross(face.vertices3D[k + 1] - v0)
+                    }
+                    areas.add(areaVec.length() * 0.5f)
+                }
+                val minArea = areas.min()
+                val maxArea = areas.max()
+                assertTrue("d100 face area ratio too large: ${maxArea / minArea}", maxArea / minArea < 2.2f)
             }
             // Verify d10 tens covers 0,10..90
             if (kind == PhysicalDieKind.D10_TENS) {

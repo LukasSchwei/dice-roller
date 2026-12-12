@@ -156,7 +156,8 @@ data class RollLogEntry(
     val groups: List<RollGroupResult>,
     val keptGroupIndex: Int,
     val total: Int,
-    val diceCounts: Map<DieType, Int> = emptyMap()
+    val diceCounts: Map<DieType, Int> = emptyMap(),
+    val modifierIgnoredForNatCrit: Boolean = false
 )
 
 /**

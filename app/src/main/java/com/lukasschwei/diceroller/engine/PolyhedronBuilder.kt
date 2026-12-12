@@ -147,24 +147,23 @@ object PolyhedronBuilder {
         val scale = if (maxRadius > 1e-6f) targetRadius / maxRadius else 1f
         val scaledFaces3D = rawFaces3D.map { face -> face.map { it * scale } }
 
-        // Compute max 2D extent across all faces of this die so every face fits uniformly inside [0.06, 0.94]^2
-        var max2DExtent = 0.001f
+        // Compute per-face 2D extent so every face maximizes its atlas tile in [0.06, 0.94]^2
         val localPolys = ArrayList<List<Vec2>>(normals.size)
+        val faceScales = FloatArray(normals.size)
         for (i in normals.indices) {
-            val n = normals[i]
             val uAxis = rawU[i]
             val vAxis = rawV[i]
             val centroid = scaledFaces3D[i].fold(Vec3.ZERO) { acc, v -> acc + v } / scaledFaces3D[i].size.toFloat()
+            var faceMaxExtent = 0.001f
             val pts2D = scaledFaces3D[i].map { v ->
                 val rel = v - centroid
-                Vec2(rel.dot(uAxis), rel.dot(vAxis))
-            }
-            for (p in pts2D) {
-                max2DExtent = max(max2DExtent, max(kotlin.math.abs(p.x), kotlin.math.abs(p.y)))
+                Vec2(rel.dot(uAxis), rel.dot(vAxis)).also { p ->
+                    faceMaxExtent = max(faceMaxExtent, max(kotlin.math.abs(p.x), kotlin.math.abs(p.y)))
+                }
             }
             localPolys.add(pts2D)
+            faceScales[i] = 0.44f / faceMaxExtent
         }
-        val uvNormScale = 0.43f / max2DExtent
 
         val polyFaces = ArrayList<PolyFace>(normals.size)
         val floatsList = ArrayList<Float>(normals.size * 3 * 8)
@@ -172,22 +171,22 @@ object PolyhedronBuilder {
         for (i in normals.indices) {
             val col = i % cols
             val row = i / cols
+            val uvNormScale = faceScales[i]
             val normalizedLocal2D = localPolys[i].map { p ->
                 Vec2(0.5f + p.x * uvNormScale, 0.5f - p.y * uvNormScale)
             }
 
             // Build corner labels for d4 tetrahedron: each vertex v is opposite to one unique face k != i.
             val corners = if (isTet) {
-                val n = normals[i]
                 val uAxis = rawU[i]
                 val vAxis = rawV[i]
                 val verts = scaledFaces3D[i]
                 val centroid = verts.fold(Vec3.ZERO) { acc, v -> acc + v } / verts.size.toFloat()
-                verts.mapIndexed { vIdx, vPos ->
+                verts.map { vPos ->
                     val oppFaceIdx = normals.indices
                         .filter { it != i }
                         .minBy { k -> normals[k].dot(vPos) }
-                    val towardCenter = (centroid - vPos) * 0.34f
+                    val towardCenter = (centroid - vPos) * 0.36f
                     val labelWorld = vPos + towardCenter - centroid
                     val lx = 0.5f + labelWorld.dot(uAxis) * uvNormScale
                     val ly = 0.5f - labelWorld.dot(vAxis) * uvNormScale
@@ -256,13 +255,13 @@ object PolyhedronBuilder {
     }
 
     private fun targetRadiusFor(kind: PhysicalDieKind): Float = when (kind) {
-        PhysicalDieKind.D4 -> 0.56f
-        PhysicalDieKind.D6 -> 0.52f
-        PhysicalDieKind.D8 -> 0.56f
-        PhysicalDieKind.D10, PhysicalDieKind.D10_TENS, PhysicalDieKind.D10_UNITS -> 0.57f
-        PhysicalDieKind.D12 -> 0.56f
-        PhysicalDieKind.D20 -> 0.58f
-        PhysicalDieKind.D100 -> 0.72f
+        PhysicalDieKind.D4 -> 0.64f
+        PhysicalDieKind.D6 -> 0.58f
+        PhysicalDieKind.D8 -> 0.64f
+        PhysicalDieKind.D10, PhysicalDieKind.D10_TENS, PhysicalDieKind.D10_UNITS -> 0.66f
+        PhysicalDieKind.D12 -> 0.64f
+        PhysicalDieKind.D20 -> 0.68f
+        PhysicalDieKind.D100 -> 0.90f
     }
 
     private fun formatFaceLabel(kind: PhysicalDieKind, value: Int): String = when (kind) {
@@ -289,7 +288,8 @@ object PolyhedronBuilder {
             1, 20, 2, 19, 3, 18, 4, 17, 5, 16,
             6, 15, 7, 14, 8, 13, 9, 12, 10, 11
         )
-        PhysicalDieKind.D100 -> (1..100).toList()
+        // Antipodal pairs -> sum = 101: (1,100), (2,99), ..., (50,51)
+        PhysicalDieKind.D100 -> (1..50).flatMap { k -> listOf(k, 101 - k) }
     }
 
     private fun faceNormalsFor(kind: PhysicalDieKind): List<Vec3> = when (kind) {
@@ -361,43 +361,35 @@ object PolyhedronBuilder {
                 listOf(n, -n)
             }
         }
-        PhysicalDieKind.D100 -> fibonacciSphereRelaxed(100)
+        PhysicalDieKind.D100 -> symmetricZocchihedron100()
     }
 
-    private fun fibonacciSphereRelaxed(count: Int): List<Vec3> {
-        val goldenAngle = (PI * (3.0 - sqrt(5.0))).toFloat()
-        val pts = MutableList(count) { i ->
-            val y = 1f - (i.toFloat() / (count - 1).toFloat()) * 2f
-            val r = sqrt((1f - y * y).coerceAtLeast(0f))
-            val theta = goldenAngle * i
-            Vec3(cos(theta) * r, y, sin(theta) * r).normalized()
-        }
-        // Deterministic Coulomb repulsion to equalize face areas cleanly
-        val forces = Array(count) { Vec3.ZERO }
-        repeat(60) {
-            for (i in 0 until count) forces[i] = Vec3.ZERO
-            for (i in 0 until count) {
-                val pi = pts[i]
-                for (j in i + 1 until count) {
-                    val diff = pi - pts[j]
-                    val distSq = diff.lengthSquared().coerceAtLeast(1e-4f)
-                    val repulse = diff / (distSq * sqrt(distSq))
-                    forces[i] = forces[i] + repulse
-                    forces[j] = forces[j] - repulse
-                }
-            }
-            for (i in 0 until count) {
-                val n = pts[i]
-                // Project force onto tangent plane
-                val tangent = forces[i] - n * forces[i].dot(n)
-                pts[i] = (n + tangent * 0.015f).normalized()
+    /**
+     * Exact 5-fold antipodal symmetric 100-face polyhedron (4 rings of 5, 10, 15, 20 upper faces
+     * paired with their exact -n antipodal lower faces). Every face has clean, uniform proportions.
+     */
+    private fun symmetricZocchihedron100(): List<Vec3> {
+        val rings = listOf(
+            Triple(5, 0.95f, 0f),
+            Triple(10, 0.80f, (PI / 10.0).toFloat()),
+            Triple(15, 0.55f, 0f),
+            Triple(20, 0.20f, (PI / 20.0).toFloat())
+        )
+        val out = ArrayList<Vec3>(100)
+        for ((count, cosT, phase) in rings) {
+            val sinT = sqrt((1f - cosT * cosT).coerceAtLeast(0f))
+            for (k in 0 until count) {
+                val phi = phase + (k * 2.0 * PI / count.toDouble()).toFloat()
+                val n = Vec3(sinT * cos(phi), cosT, sinT * sin(phi)).normalized()
+                out.add(n)
+                out.add(-n)
             }
         }
-        return pts
+        return out
     }
 
     private fun tangentBasis(n: Vec3): Pair<Vec3, Vec3> {
-        val ref = if (kotlin.math.abs(n.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(0f, 0f, 1f)
+        val ref = if (kotlin.math.abs(n.y) < 0.99f) Vec3(0f, 1f, 0f) else Vec3(0f, 0f, 1f)
         val u = ref.cross(n).normalized()
         val v = n.cross(u).normalized()
         return u to v
