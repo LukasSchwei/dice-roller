@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lukasschwei.diceroller.model.DicePreset
@@ -253,7 +254,7 @@ private fun PresetEditorDialog(
                 )
 
                 Text(
-                    text = "Würfel (${totalDice}/${RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP})",
+                    text = "Würfel ($totalDice gesamt · max. ${RollEvaluator.MAX_DICE_PER_TYPE} pro Typ)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -285,15 +286,16 @@ private fun PresetEditorDialog(
                                 text = "$c",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(24.dp)
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(36.dp)
                             )
                             FilledTonalIconButton(
                                 onClick = {
-                                    if (totalDice < RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP) {
+                                    if (c < RollEvaluator.MAX_DICE_PER_TYPE) {
                                         counts[die] = c + 1
                                     }
                                 },
-                                enabled = totalDice < RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP,
+                                enabled = c < RollEvaluator.MAX_DICE_PER_TYPE,
                                 modifier = Modifier.size(30.dp)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))

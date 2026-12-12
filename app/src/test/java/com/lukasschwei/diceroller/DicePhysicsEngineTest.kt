@@ -86,4 +86,39 @@ class DicePhysicsEngineTest {
         assertEquals(2, entry.groups.size)
         assertTrue(entry.total in 1..100)
     }
+
+    @Test
+    fun hundredDiceScaleDownSettleCleanlyAndStayInBounds() {
+        val engine = DicePhysicsEngine(Random(777))
+        engine.setTrayBounds(halfWidth = 3.1f, halfDepth = 3.8f)
+
+        val specs = RollEvaluator.buildPhysicalDieSpecs(
+            mapOf(DieType.D6 to 100),
+            RollMode.NORMAL,
+            D100Mode.SINGLE_D100
+        )
+        assertEquals(100, specs.size)
+
+        var settledMap: Map<Int, Int>? = null
+        engine.onAllSettled = { settledMap = it }
+        engine.throwDice(specs)
+
+        assertTrue("Expected dice to scale down for 100 dice", engine.bodies.first().scale < 0.5f)
+
+        repeat(300) {
+            if (engine.isRolling) engine.step(1f / 60f)
+        }
+
+        assertFalse("100 dice did not settle in time", engine.isRolling)
+        val results = settledMap ?: error("onAllSettled callback did not fire")
+        assertEquals(100, results.size)
+
+        for (body in engine.bodies) {
+            assertTrue(body.position.x.isFinite() && body.position.y.isFinite() && body.position.z.isFinite())
+            assertTrue(body.orientation.w.isFinite() && body.orientation.x.isFinite())
+            assertTrue(body.position.x in -3.15f..3.15f)
+            assertTrue(body.position.z in -3.85f..3.85f)
+            assertTrue(results[body.spec.physicalId]!! in 1..6)
+        }
+    }
 }

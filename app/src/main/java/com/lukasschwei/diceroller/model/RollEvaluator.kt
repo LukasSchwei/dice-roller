@@ -9,7 +9,7 @@ import java.util.UUID
  */
 object RollEvaluator {
 
-    const val MAX_LOGICAL_DICE_PER_GROUP = 20
+    const val MAX_DICE_PER_TYPE = 100
 
     /**
      * Expands a logical dice pool into physical 3D die specs.
@@ -83,17 +83,14 @@ object RollEvaluator {
     }
 
     /**
-     * Clamps total logical dice per group to [MAX_LOGICAL_DICE_PER_GROUP] so 3D physics stays responsive.
+     * Clamps each die type independently to [MAX_DICE_PER_TYPE].
      */
     fun clampDiceCounts(diceCounts: Map<DieType, Int>): Map<DieType, Int> {
-        var remaining = MAX_LOGICAL_DICE_PER_GROUP
         val result = linkedMapOf<DieType, Int>()
         for (dieType in DieType.entries) {
-            val requested = (diceCounts[dieType] ?: 0).coerceAtLeast(0)
-            val accepted = requested.coerceAtMost(remaining)
+            val accepted = (diceCounts[dieType] ?: 0).coerceIn(0, MAX_DICE_PER_TYPE)
             if (accepted > 0) {
                 result[dieType] = accepted
-                remaining -= accepted
             }
         }
         return result

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,7 +65,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -250,12 +253,10 @@ fun MinimalistRollerCanvas(
 
     countDialogDie?.let { die ->
         val currentForDie = diceCounts[die] ?: 0
-        val otherCount = diceCounts.filterKeys { it != die }.values.sum()
-        val maxForDie = (RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP - otherCount).coerceAtLeast(0)
         DieCountInputDialog(
             dieType = die,
             currentCount = currentForDie,
-            maxForDie = maxForDie,
+            maxForDie = RollEvaluator.MAX_DICE_PER_TYPE,
             onDismiss = { countDialogDie = null },
             onConfirm = { newCount ->
                 onSetDieCount(die, newCount)
@@ -452,7 +453,9 @@ private fun MinimalistResultHeader(result: RollLogEntry) {
             Text(
                 text = breakdownText,
                 style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -639,32 +642,55 @@ private fun MinimalistBottomControls(
                     val count = diceCounts[die] ?: 0
                     val selected = count > 0
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
-                        contentAlignment = Alignment.Center
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent
+                            )
+                            .border(
+                                width = if (selected) 1.dp else 0.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else Color.Transparent,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .combinedClickable(
+                                enabled = !isRolling,
+                                onClick = { onAddDie(die) },
+                                onDoubleClick = { onDoubleClickDie(die) },
+                                onLongClick = { onRemoveDieType(die) }
+                            )
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent
-                                )
-                                .border(
-                                    width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else Color.Transparent,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .combinedClickable(
-                                    enabled = !isRolling,
-                                    onClick = { onAddDie(die) },
-                                    onDoubleClick = { onDoubleClickDie(die) },
-                                    onLongClick = { onRemoveDieType(die) }
-                                )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
+                            if (count > 0) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 20.dp, minHeight = 14.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        style = TextStyle(
+                                            fontSize = 10.sp,
+                                            lineHeight = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                        ),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                            }
                             Text(
                                 text = die.label,
                                 style = MaterialTheme.typography.labelMedium,
@@ -676,25 +702,6 @@ private fun MinimalistBottomControls(
                                 },
                                 maxLines = 1
                             )
-                        }
-
-                        if (count > 0) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-1).dp, y = 1.dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            ) {
-                                Text(
-                                    text = "$count",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
                         }
                     }
                 }

@@ -187,4 +187,20 @@ class RollEvaluatorTest {
         assertEquals(28, multiRes.total)
         assertFalse(multiRes.modifierIgnoredForNatCrit)
     }
+
+    @Test
+    fun clampDiceCountsAllows100PerDieTypeIndependently() {
+        val clamped = RollEvaluator.clampDiceCounts(
+            mapOf(
+                DieType.D6 to 100,
+                DieType.D20 to 120,
+                DieType.D4 to 0,
+                DieType.D100 to 50
+            )
+        )
+        assertEquals(100, clamped[DieType.D6])
+        assertEquals(100, clamped[DieType.D20])
+        assertEquals(null, clamped[DieType.D4])
+        assertEquals(50, clamped[DieType.D100])
+    }
 }

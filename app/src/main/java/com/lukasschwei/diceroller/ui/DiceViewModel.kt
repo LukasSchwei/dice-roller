@@ -134,9 +134,9 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
     fun addDie(type: DieType) {
         if (_isRolling.value) return
         val current = _diceCounts.value.toMutableMap()
-        val total = current.values.sum()
-        if (total >= RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP) return
-        current[type] = (current[type] ?: 0) + 1
+        val count = current[type] ?: 0
+        if (count >= RollEvaluator.MAX_DICE_PER_TYPE) return
+        current[type] = count + 1
         _diceCounts.value = current
         _activePresetName.value = null
         showCurrentPoolOnTable()
@@ -159,9 +159,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
     fun setDieCount(type: DieType, count: Int) {
         if (_isRolling.value) return
         val current = _diceCounts.value.toMutableMap()
-        val otherSum = current.filterKeys { it != type }.values.sum()
-        val maxForDie = (RollEvaluator.MAX_LOGICAL_DICE_PER_GROUP - otherSum).coerceAtLeast(0)
-        val clamped = count.coerceIn(0, maxForDie)
+        val clamped = count.coerceIn(0, RollEvaluator.MAX_DICE_PER_TYPE)
         if (clamped == 0) {
             current.remove(type)
         } else {

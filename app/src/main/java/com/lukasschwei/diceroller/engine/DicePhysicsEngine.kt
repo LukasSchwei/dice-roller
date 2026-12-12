@@ -1,13 +1,11 @@
 package com.lukasschwei.diceroller.engine
 
-import com.lukasschwei.diceroller.model.PhysicalDieKind
 import com.lukasschwei.diceroller.model.PhysicalDieSpec
 import com.lukasschwei.diceroller.model.RollSpeed
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -23,17 +21,20 @@ data class DieBody(
     var velocity: Vec3,
     var orientation: Quat,
     var angularVelocity: Vec3,
+    val scale: Float = 1f,
     var settled: Boolean = false,
     var settledValue: Int? = null,
     var lowSpeedTimer: Float = 0f,
     var settleBlendTarget: Quat? = null,
     var settleBlendProgress: Float = 0f
-)
+) {
+    val effectiveRadius: Float get() = mesh.boundingRadius * scale
+}
 
 /**
  * Deterministic-timestep 3D rigid-body physics engine for polyhedral dice inside a bounded tray.
- * Supports convex-hull vertex floor & wall collisions, sphere-sphere die collisions,
- * natural face-settling torque, and safe settle-time capping.
+ * Supports dynamic scaling for large dice pools, convex-hull vertex floor & wall collisions,
+ * sphere-sphere die collisions, natural face-settling torque, and safe settle-time capping.
  */
 class DicePhysicsEngine(
     private val random: Random = Random.Default
@@ -59,15 +60,25 @@ class DicePhysicsEngine(
     fun setTrayBounds(halfWidth: Float, halfDepth: Float) {
         trayHalfWidth = halfWidth.coerceAtLeast(1.8f)
         trayHalfDepth = halfDepth.coerceAtLeast(2.2f)
-        // Clamp any existing bodies inside updated tray bounds
         for (body in bodies) {
-            val r = body.mesh.boundingRadius
+            val r = body.effectiveRadius
             body.position = Vec3(
                 body.position.x.coerceIn(-trayHalfWidth + r, trayHalfWidth - r),
                 body.position.y.coerceAtLeast(0f),
                 body.position.z.coerceIn(-trayHalfDepth + r, trayHalfDepth - r)
             )
         }
+    }
+
+    /**
+     * Computes a uniform visual & physics scale factor so small pools stay large
+     * and large pools (up to 100+ dice) fit comfortably within the screen bounds.
+     */
+    fun computeDieScale(physicalCount: Int, halfWidth: Float = trayHalfWidth, halfDepth: Float = trayHalfDepth): Float {
+        if (physicalCount <= 4) return 1.0f
+        val area = (halfWidth * 2f) * (halfDepth * 2f)
+        val cellDiameter = sqrt(area / physicalCount.toFloat()) * 0.72f
+        return (cellDiameter / 1.32f).coerceIn(0.20f, 1.0f)
     }
 
     /**
@@ -89,11 +100,12 @@ class DicePhysicsEngine(
         }
 
         val count = specs.size
+        val dieScale = computeDieScale(count)
         val cols = ceil(sqrt(count.toDouble())).toInt().coerceAtLeast(1)
         val rows = ceil(count.toDouble() / cols).toInt().coerceAtLeast(1)
 
-        val usableW = (trayHalfWidth * 1.45f).coerceAtLeast(1.2f)
-        val usableD = (trayHalfDepth * 1.45f).coerceAtLeast(1.4f)
+        val usableW = (trayHalfWidth * 1.62f).coerceAtLeast(1.2f)
+        val usableD = (trayHalfDepth * 1.62f).coerceAtLeast(1.4f)
         val stepX = usableW / cols
         val stepZ = usableD / rows
 
@@ -104,35 +116,38 @@ class DicePhysicsEngine(
 
         for ((index, spec) in specs.withIndex()) {
             val mesh = PolyhedronBuilder.get(spec.physicalKind)
+            val effRadius = mesh.boundingRadius * dieScale
             val col = index % cols
             val row = index / cols
 
             val baseX = ((col + 0.5f) / cols - 0.5f) * usableW
             val baseZ = ((row + 0.5f) / rows - 0.5f) * usableD
-            val jitterX = (random.nextFloat() - 0.5f) * min(0.35f, stepX * 0.35f)
-            val jitterZ = (random.nextFloat() - 0.5f) * min(0.35f, stepZ * 0.35f)
+            val jitterX = (random.nextFloat() - 0.5f) * min(0.35f * dieScale, stepX * 0.35f)
+            val jitterZ = (random.nextFloat() - 0.5f) * min(0.35f * dieScale, stepZ * 0.35f)
 
-            val spawnX = (baseX + jitterX - dirX * 0.8f).coerceIn(
-                -trayHalfWidth + mesh.boundingRadius + 0.15f,
-                trayHalfWidth - mesh.boundingRadius - 0.15f
+            val marginX = (effRadius + 0.08f).coerceAtMost(trayHalfWidth * 0.9f)
+            val marginZ = (effRadius + 0.08f).coerceAtMost(trayHalfDepth * 0.9f)
+            val spawnX = (baseX + jitterX - dirX * 0.6f * dieScale).coerceIn(
+                -trayHalfWidth + marginX,
+                trayHalfWidth - marginX
             )
-            val spawnZ = (baseZ + jitterZ - dirZ * 0.8f).coerceIn(
-                -trayHalfDepth + mesh.boundingRadius + 0.15f,
-                trayHalfDepth - mesh.boundingRadius - 0.15f
+            val spawnZ = (baseZ + jitterZ - dirZ * 0.6f * dieScale).coerceIn(
+                -trayHalfDepth + marginZ,
+                trayHalfDepth - marginZ
             )
-            val spawnY = 2.4f + (index % 5) * 0.28f + random.nextFloat() * 0.6f
+            val spawnY = 2.0f + (index % 6) * (0.22f * dieScale) + random.nextFloat() * 0.5f
 
             val velX = if (hasFlick) {
                 dirX * (4.5f + random.nextFloat() * 2.5f) + (random.nextFloat() - 0.5f) * 2.2f
             } else {
-                -spawnX * 0.7f + (random.nextFloat() - 0.5f) * 5.2f
+                -spawnX * 0.65f + (random.nextFloat() - 0.5f) * 4.8f
             }
             val velZ = if (hasFlick) {
                 dirZ * (4.5f + random.nextFloat() * 2.5f) + (random.nextFloat() - 0.5f) * 2.2f
             } else {
-                -spawnZ * 0.7f + (random.nextFloat() - 0.5f) * 5.2f
+                -spawnZ * 0.65f + (random.nextFloat() - 0.5f) * 4.8f
             }
-            val velY = -1.5f + random.nextFloat() * 2.2f
+            val velY = -1.5f + random.nextFloat() * 2.0f
 
             val randAxis = Vec3(
                 random.nextFloat() - 0.5f,
@@ -153,7 +168,8 @@ class DicePhysicsEngine(
                     position = Vec3(spawnX, spawnY, spawnZ),
                     velocity = Vec3(velX, velY, velZ),
                     orientation = initQuat,
-                    angularVelocity = angVel
+                    angularVelocity = angVel,
+                    scale = dieScale
                 )
             )
         }
@@ -168,10 +184,12 @@ class DicePhysicsEngine(
         isRolling = false
         val count = specs.size
         if (count == 0) return
+
+        val dieScale = computeDieScale(count)
         val cols = ceil(sqrt(count.toDouble())).toInt().coerceAtLeast(1)
         val rows = ceil(count.toDouble() / cols).toInt().coerceAtLeast(1)
-        val spanW = min(trayHalfWidth * 1.3f, cols * 1.35f)
-        val spanD = min(trayHalfDepth * 1.3f, rows * 1.35f)
+        val spanW = min(trayHalfWidth * 1.55f, (cols - 1) * (1.35f * dieScale).coerceAtLeast(0.32f))
+        val spanD = min(trayHalfDepth * 1.55f, (rows - 1) * (1.35f * dieScale).coerceAtLeast(0.32f))
 
         for ((index, spec) in specs.withIndex()) {
             val mesh = PolyhedronBuilder.get(spec.physicalKind)
@@ -181,7 +199,7 @@ class DicePhysicsEngine(
             val z = if (rows == 1) 0f else ((row.toFloat() / (rows - 1)) - 0.5f) * spanD
             val maxFaceIdx = mesh.faces.indexOfFirst { it.value == mesh.kind.sides }.coerceAtLeast(0)
             val q = mesh.restingOrientationForFace(maxFaceIdx, yawRad = (index * 0.45f))
-            val lowestY = lowestVertexY(mesh, q)
+            val lowestY = lowestVertexY(mesh, q, dieScale)
             bodies.add(
                 DieBody(
                     spec = spec,
@@ -190,6 +208,7 @@ class DicePhysicsEngine(
                     velocity = Vec3.ZERO,
                     orientation = q,
                     angularVelocity = Vec3.ZERO,
+                    scale = dieScale,
                     settled = true,
                     settledValue = mesh.readResult(q)
                 )
@@ -207,16 +226,18 @@ class DicePhysicsEngine(
         elapsedRollTime += clampedFrameDt
         impactCooldown = (impactCooldown - clampedFrameDt).coerceAtLeast(0f)
 
-        val fixedDt = 1f / 240f
+        val largePool = bodies.size > 30
+        val fixedDt = if (largePool) 1f / 180f else 1f / 240f
+        val maxSubsteps = if (largePool) 4 else 8
+
         accumulator += clampedFrameDt
         var substeps = 0
-        while (accumulator >= fixedDt && substeps < 8) {
+        while (accumulator >= fixedDt && substeps < maxSubsteps) {
             stepSub(fixedDt)
             accumulator -= fixedDt
             substeps++
         }
 
-        // Check if all bodies have settled
         if (bodies.all { it.settled }) {
             isRolling = false
             val results = bodies.associate { body ->
@@ -229,17 +250,17 @@ class DicePhysicsEngine(
     private fun stepSub(dt: Float) {
         val gravity = -32f
         val maxRollTime = if (rollSpeed == RollSpeed.FAST) 2.6f else 3.9f
+        val largePool = bodies.size > 16
 
         // 1. Integrate motion and resolve floor + wall collisions
         for (body in bodies) {
             if (body.settled) continue
 
-            // If smoothly snapping to resting face after timeout or slow speed
             val targetQ = body.settleBlendTarget
             if (targetQ != null) {
                 body.settleBlendProgress = (body.settleBlendProgress + dt * 10f).coerceAtMost(1f)
                 body.orientation = Quat.slerp(body.orientation, targetQ, body.settleBlendProgress)
-                val lowestY = lowestVertexY(body.mesh, body.orientation)
+                val lowestY = lowestVertexY(body.mesh, body.orientation, body.scale)
                 body.position = Vec3(body.position.x, -lowestY, body.position.z)
                 body.velocity = Vec3.ZERO
                 body.angularVelocity = Vec3.ZERO
@@ -251,16 +272,13 @@ class DicePhysicsEngine(
                 continue
             }
 
-            // Gravity
             body.velocity = Vec3(body.velocity.x, body.velocity.y + gravity * dt, body.velocity.z)
 
-            // Mild air damping
             val linDamp = (1f - 0.35f * dt).coerceAtLeast(0f)
             val angDamp = (1f - 0.85f * dt).coerceAtLeast(0f)
             body.velocity = body.velocity * linDamp
             body.angularVelocity = body.angularVelocity * angDamp
 
-            // Integrate position & orientation
             body.position = body.position + body.velocity * dt
             val wx = body.angularVelocity.x
             val wy = body.angularVelocity.y
@@ -273,26 +291,41 @@ class DicePhysicsEngine(
                 body.orientation.z + dq.z
             ).normalized()
 
-            val inertia = (0.4f * body.mesh.boundingRadius * body.mesh.boundingRadius).coerceAtLeast(0.05f)
+            val effR = body.effectiveRadius
+            val inertia = (0.4f * effR * effR).coerceAtLeast(0.015f)
             val invInertia = 1f / inertia
             val restitution = 0.42f
             val friction = 0.58f
+            val useFastSphere = largePool && body.mesh.hullVertices.size > 32
 
-            // Floor collision via deepest hull vertex below y = 0
+            // Floor collision
             var deepestY = 0f
             var contactWorld = Vec3.ZERO
             var contactCount = 0
             var contactSum = Vec3.ZERO
 
-            for (localV in body.mesh.hullVertices) {
-                val r = body.orientation.rotate(localV)
-                val wyPos = body.position.y + r.y
+            if (useFastSphere) {
+                val rY = -effR * 0.96f
+                val wyPos = body.position.y + rY
                 if (wyPos < 0.008f) {
-                    contactCount++
-                    contactSum = contactSum + r
-                    if (wyPos < deepestY) {
+                    contactCount = 1
+                    contactSum = Vec3(0f, rY, 0f)
+                    if (wyPos < 0f) {
                         deepestY = wyPos
-                        contactWorld = r
+                        contactWorld = contactSum
+                    }
+                }
+            } else {
+                for (localV in body.mesh.hullVertices) {
+                    val r = body.orientation.rotate(localV) * body.scale
+                    val wyPos = body.position.y + r.y
+                    if (wyPos < 0.008f) {
+                        contactCount++
+                        contactSum = contactSum + r
+                        if (wyPos < deepestY) {
+                            deepestY = wyPos
+                            contactWorld = r
+                        }
                     }
                 }
             }
@@ -312,7 +345,6 @@ class DicePhysicsEngine(
                         body.velocity = body.velocity + impulseN
                         body.angularVelocity = body.angularVelocity + avgR.cross(impulseN) * invInertia
 
-                        // Tangential Coulomb friction
                         val vt = Vec3(velAtContact.x, 0f, velAtContact.z)
                         val vtLen = vt.length()
                         if (vtLen > 1e-4f) {
@@ -351,8 +383,7 @@ class DicePhysicsEngine(
             }
 
             // Wall collisions (4 tray walls)
-            val wallRestitution = 0.52f
-            resolveWallCollision(body, invInertia, wallRestitution)
+            resolveWallCollision(body, invInertia, restitution = 0.52f, useFastSphere = useFastSphere)
 
             // Check low-speed settle condition
             val isRestingOnFloor = deepestY <= 0.01f
@@ -377,7 +408,7 @@ class DicePhysicsEngine(
                 val b = bodies[j]
                 if (a.settled && b.settled) continue
 
-                val minDist = (a.mesh.boundingRadius + b.mesh.boundingRadius) * 0.86f
+                val minDist = (a.effectiveRadius + b.effectiveRadius) * 0.86f
                 val delta = b.position - a.position
                 val distSq = delta.lengthSquared()
                 if (distSq < minDist * minDist) {
@@ -418,20 +449,33 @@ class DicePhysicsEngine(
         }
     }
 
-    private fun resolveWallCollision(body: DieBody, invInertia: Float, restitution: Float) {
+    private fun resolveWallCollision(
+        body: DieBody,
+        invInertia: Float,
+        restitution: Float,
+        useFastSphere: Boolean
+    ) {
         var minX = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY
         var minZ = Float.POSITIVE_INFINITY
         var maxZ = Float.NEGATIVE_INFINITY
 
-        for (localV in body.mesh.hullVertices) {
-            val r = body.orientation.rotate(localV)
-            val wx = body.position.x + r.x
-            val wz = body.position.z + r.z
-            if (wx < minX) minX = wx
-            if (wx > maxX) maxX = wx
-            if (wz < minZ) minZ = wz
-            if (wz > maxZ) maxZ = wz
+        if (useFastSphere) {
+            val r = body.effectiveRadius
+            minX = body.position.x - r
+            maxX = body.position.x + r
+            minZ = body.position.z - r
+            maxZ = body.position.z + r
+        } else {
+            for (localV in body.mesh.hullVertices) {
+                val r = body.orientation.rotate(localV) * body.scale
+                val wx = body.position.x + r.x
+                val wz = body.position.z + r.z
+                if (wx < minX) minX = wx
+                if (wx > maxX) maxX = wx
+                if (wz < minZ) minZ = wz
+                if (wz > maxZ) maxZ = wz
+            }
         }
 
         if (minX < -trayHalfWidth) {
@@ -483,10 +527,10 @@ class DicePhysicsEngine(
         }
     }
 
-    private fun lowestVertexY(mesh: PolyhedronMesh, q: Quat): Float {
+    private fun lowestVertexY(mesh: PolyhedronMesh, q: Quat, scale: Float): Float {
         var minY = Float.POSITIVE_INFINITY
         for (v in mesh.hullVertices) {
-            val wy = q.rotate(v).y
+            val wy = q.rotate(v).y * scale
             if (wy < minY) minY = wy
         }
         return minY

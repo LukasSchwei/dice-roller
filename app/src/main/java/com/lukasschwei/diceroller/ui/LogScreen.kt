@@ -214,10 +214,25 @@ private fun LogEntryCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                entry.groups.forEachIndexed { idx, group ->
+                val allDice = entry.groups.flatMapIndexed { idx, group ->
                     val isDropped = entry.groups.size > 1 && idx != entry.keptGroupIndex
-                    group.dice.forEach { die ->
-                        DieValueChip(die = die, isDropped = isDropped)
+                    group.dice.map { die -> die to isDropped }
+                }
+                val visibleDice = if (allDice.size > 20) allDice.take(16) else allDice
+                visibleDice.forEach { (die, isDropped) ->
+                    DieValueChip(die = die, isDropped = isDropped)
+                }
+                if (allDice.size > 20) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = "+${allDice.size - 16} weitere",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
                     }
                 }
                 if (entry.modifier != 0) {

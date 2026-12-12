@@ -218,7 +218,7 @@ class DiceGLRenderer(
 
         bindPosNormUv(shadowQuadVbo)
         for (body in bodies) {
-            val r = body.mesh.boundingRadius
+            val r = body.effectiveRadius
             val heightFactor = (1f - body.position.y * 0.14f).coerceIn(0.32f, 1f)
             val scale = r * (1.06f + body.position.y * 0.08f)
             val shadowModel = FloatArray(16)
@@ -263,6 +263,9 @@ class DiceGLRenderer(
             }
 
             val model = body.orientation.toMat4(body.position)
+            if (body.scale != 1f) {
+                Matrix.scaleM(model, 0, body.scale, body.scale, body.scale)
+            }
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, model, 0)
             GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
             GLES30.glUniformMatrix4fv(modelLoc, 1, false, model, 0)
