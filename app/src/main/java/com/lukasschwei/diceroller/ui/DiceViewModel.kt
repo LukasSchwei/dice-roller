@@ -117,7 +117,7 @@ class DiceViewModel(application: Application) : AndroidViewModel(application) {
         glView = view
         val s = _settings.value
         view.updateSettings(s.diceTheme, s.rollSpeed)
-        if (!_isRolling.value && _lastResult.value == null) {
+        if (!_isRolling.value) {
             val specs = RollEvaluator.buildPhysicalDieSpecs(
                 _diceCounts.value,
                 _rollMode.value,
